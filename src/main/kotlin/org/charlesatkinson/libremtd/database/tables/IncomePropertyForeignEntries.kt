@@ -27,12 +27,14 @@ import org.jetbrains.exposed.sql.Table
  * (RentIncome, PremiumsOfLeaseGrant, OtherPropertyIncome,
  * ForeignTaxPaidOrDeducted, SpecialWithholdingTaxOrUkTaxPaid).
  *
- * foreignTaxCreditRelief is NOT stored here — it's a per-property,
+ * The tax year of an entry is worked out from transactionDate alone. There
+ * is deliberately no period column.
+ *
+ * foreignTaxCreditRelief is NOT stored here: it is a per-property,
  * per-tax-year election, held in ForeignPropertyElections.
  */
 object IncomePropertyForeignEntries : Table("income_property_foreign_entries") {
     val id              = integer("id").autoIncrement()
-    val periodId        = integer("period_id").references(Periods.id)
     val userId          = integer("user_id").references(Users.id)
     val propertyId      = integer("property_id").references(Properties.id)
     val category        = varchar("category", 64)

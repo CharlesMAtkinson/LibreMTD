@@ -42,6 +42,10 @@ import org.charlesatkinson.libremtd.utils.Config
 
 private val logger = KotlinLogging.logger {}
 
+/**
+ * Shows HMRC's quarterly obligations for a tax year. The table is fetched
+ * live from HMRC each time and is never stored in the database.
+ */
 class ObligationsSection(
     private val scope:              CoroutineScope,
     private val userId:             Int,
@@ -187,14 +191,6 @@ class ObligationsSection(
                     // finishes elapsing.
                     Platform.runLater { table.items.setAll(obligations) }
 
-                    // Awaited (not fire-and-forget as this previously was)
-                    // so that by the time this refresh() call completes,
-                    // the database is guaranteed to reflect what was just
-                    // fetched — removing a latent race where a pane
-                    // revisited moments after a refresh could still see
-                    // stale (or absent) period data.
-                    persistPeriods(userId, obligations)
-
                     val fulfilled = obligations.count { it.status == ObligationStatus.Fulfilled }
                     showStatusAfterMinDisplay(
                         "$fulfilled of ${obligations.size} quarters fulfilled",
@@ -202,42 +198,6 @@ class ObligationsSection(
                     )
                 }
             }
-        }
-    }
-
-    /**
-     * Persists each obligation as a Period row, keyed by the obligation's
-     * OWN tax year — never the tax year this refresh() call was made
-     * for — since HMRC's sandbox test data does not necessarily respect
-     * the requested date range (see network.buildObligation's doc comment).
-     * Does nothing if the user has no properties yet, matching the
-     * previous behaviour, since periods are only useful once there is
-     * something to record against them.
-     */
-    private suspend fun persistPeriods(userId: Int, obligations: List<Obligation>) {
-        withContext(Dispatchers.IO) {
-            val properties = PropertyRepository.findByUser(userId)
-            if (properties.isEmpty()) return@withContext
-
-            var persisted = 0
-            obligations.forEach { obligation ->
-                // taxYear is blank only when HMRC returned a date LibreMTD
-                // could not parse — see buildObligation's doc comment. Skip
-                // rather than write a Period row with an unknown tax year.
-                if (obligation.taxYear.isBlank()) {
-                    logger.warn { "Skipping obligation with unparseable dates: $obligation" }
-                    return@forEach
-                }
-                PeriodRepository.upsert(
-                    taxYear   = obligation.taxYear,
-                    periodKey = obligation.periodKey,
-                    startDate = obligation.start,
-                    endDate   = obligation.end,
-                    dueDate   = obligation.due,
-                )
-                persisted++
-            }
-            logger.info { "Persisted $persisted period(s) from this response" }
         }
     }
 }

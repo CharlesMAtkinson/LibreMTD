@@ -1191,7 +1191,6 @@ class FinalDeclarationSection(
                             withContext(Dispatchers.IO) {
                                 SubmissionRepository.record(
                                     userId         = userId,
-                                    periodId       = null,
                                     taxYear        = taxYear,
                                     submissionType = "final_declaration",
                                     hmrcResponse   = "204",

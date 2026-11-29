@@ -25,7 +25,6 @@ import java.time.LocalDateTime
 
 data class IncomePropertyUkEntry(
     val id: Int,
-    val periodId: Int,
     val userId: Int,
     val propertyId: Int,
     val category: String,
@@ -39,7 +38,6 @@ data class IncomePropertyUkEntry(
 object IncomePropertyUkRepository {
 
     fun recordPropertyIncome(
-        periodId: Int,
         userId: Int,
         propertyId: Int,
         category: String,
@@ -52,7 +50,6 @@ object IncomePropertyUkRepository {
 
             val now = LocalDateTime.now().toString()
             val id = IncomePropertyUkEntries.insert {
-                it[IncomePropertyUkEntries.periodId]        = periodId
                 it[IncomePropertyUkEntries.userId]          = userId
                 it[IncomePropertyUkEntries.propertyId]      = propertyId
                 it[IncomePropertyUkEntries.category]        = category
@@ -65,7 +62,6 @@ object IncomePropertyUkRepository {
 
             IncomePropertyUkEntry(
                 id              = id,
-                periodId        = periodId,
                 userId          = userId,
                 propertyId      = propertyId,
                 category        = category,
@@ -79,7 +75,6 @@ object IncomePropertyUkRepository {
 
     fun edit(
         existingId: Int,
-        periodId: Int,
         userId: Int,
         propertyId: Int,
         category: String,
@@ -97,7 +92,6 @@ object IncomePropertyUkRepository {
             }
 
             val id = IncomePropertyUkEntries.insert {
-                it[IncomePropertyUkEntries.periodId]        = periodId
                 it[IncomePropertyUkEntries.userId]          = userId
                 it[IncomePropertyUkEntries.propertyId]      = propertyId
                 it[IncomePropertyUkEntries.category]        = category
@@ -110,7 +104,6 @@ object IncomePropertyUkRepository {
 
             IncomePropertyUkEntry(
                 id              = id,
-                periodId        = periodId,
                 userId          = userId,
                 propertyId      = propertyId,
                 category        = category,
@@ -174,37 +167,17 @@ object IncomePropertyUkRepository {
         }
     }
 
-    fun currentForPeriod(periodId: Int): List<IncomePropertyUkEntry> {
+    /** Every entry ever recorded for one property, superseded ones included,
+     *  oldest first. The audit trail of what was entered and later changed. */
+    fun historyForProperty(propertyId: Int): List<IncomePropertyUkEntry> {
         return transaction {
             IncomePropertyUkEntries
                 .selectAll()
-                .where {
-                    (IncomePropertyUkEntries.periodId eq periodId) and
-                            IncomePropertyUkEntries.supersededAt.isNull()
-                }
-                .map { row -> row.toIncomePropertyUkEntry() }
-        }
-    }
-
-    fun currentForPeriodAndProperty(periodId: Int, propertyId: Int): List<IncomePropertyUkEntry> {
-        return transaction {
-            IncomePropertyUkEntries
-                .selectAll()
-                .where {
-                    (IncomePropertyUkEntries.periodId eq periodId) and
-                            (IncomePropertyUkEntries.propertyId eq propertyId) and
-                            IncomePropertyUkEntries.supersededAt.isNull()
-                }
-                .map { row -> row.toIncomePropertyUkEntry() }
-        }
-    }
-
-    fun historyForPeriod(periodId: Int): List<IncomePropertyUkEntry> {
-        return transaction {
-            IncomePropertyUkEntries
-                .selectAll()
-                .where { IncomePropertyUkEntries.periodId eq periodId }
-                .orderBy(IncomePropertyUkEntries.recordedAt, SortOrder.ASC)
+                .where { IncomePropertyUkEntries.propertyId eq propertyId }
+                .orderBy(
+                    IncomePropertyUkEntries.recordedAt to SortOrder.ASC,
+                    IncomePropertyUkEntries.id to SortOrder.ASC,
+                )
                 .map { row -> row.toIncomePropertyUkEntry() }
         }
     }
@@ -228,7 +201,6 @@ object IncomePropertyUkRepository {
 
     private fun ResultRow.toIncomePropertyUkEntry() = IncomePropertyUkEntry(
         id              = this[IncomePropertyUkEntries.id],
-        periodId        = this[IncomePropertyUkEntries.periodId],
         userId          = this[IncomePropertyUkEntries.userId],
         propertyId      = this[IncomePropertyUkEntries.propertyId],
         category        = this[IncomePropertyUkEntries.category],

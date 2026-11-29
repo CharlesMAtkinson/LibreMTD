@@ -33,14 +33,12 @@ object SubmissionRepository {
      * Records a completed submission in the database.
      *
      * @param userId         The local user ID.
-     * @param periodId       The period this submission relates to, or null for final declarations.
      * @param taxYear        The tax year this submission relates to, format "YYYY-YY".
      * @param submissionType A short string describing the type, e.g. "cumulative" or "final_declaration".
      * @param hmrcResponse   The HTTP status code or body snippet returned by HMRC.
      */
     fun record(
         userId:         Int,
-        periodId:       Int?,
         taxYear:        String,
         submissionType: String,
         hmrcResponse:   String,
@@ -48,13 +46,12 @@ object SubmissionRepository {
         transaction {
             Submissions.insert {
                 it[Submissions.userId]         = userId
-                it[Submissions.periodId]       = periodId
                 it[Submissions.taxYear]        = taxYear
                 it[Submissions.submissionType] = submissionType
                 it[Submissions.submittedAt]    = Instant.now().toString()
                 it[Submissions.hmrcResponse]   = hmrcResponse
             }
-            logger.info { "Recorded submission: type=$submissionType userId=$userId taxYear=$taxYear periodId=$periodId" }
+            logger.info { "Recorded submission: type=$submissionType userId=$userId taxYear=$taxYear" }
         }
     }
 

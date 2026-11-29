@@ -23,7 +23,6 @@ import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -60,14 +59,14 @@ class SpreadsheetImporterSkipDuplicatesTest {
         dbFile = Files.createTempFile("libremtd-test-", ".sqlite")
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
-            SchemaUtils.create(Users, Periods, Submissions, Properties, IncomeSavingsEntries)
+            SchemaUtils.create(Users, Submissions, Properties, IncomeSavingsEntries)
         }
     }
 
     @AfterEach
     fun tearDown() {
         transaction(db) {
-            SchemaUtils.drop(IncomeSavingsEntries, Properties, Submissions, Periods, Users)
+            SchemaUtils.drop(IncomeSavingsEntries, Properties, Submissions, Users)
         }
         dbFile.deleteIfExists()
     }

@@ -25,7 +25,6 @@ import org.charlesatkinson.libremtd.database.IncomeDividendRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
-import org.charlesatkinson.libremtd.database.PeriodRepository
 import org.charlesatkinson.libremtd.database.Property
 import org.charlesatkinson.libremtd.database.PropertyRepository
 import org.charlesatkinson.libremtd.database.PropertyType
@@ -36,7 +35,6 @@ import org.charlesatkinson.libremtd.database.tables.IncomeDividendForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -81,7 +79,7 @@ class SpreadsheetExporterTest {
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
             SchemaUtils.create(
-                Users, Periods, Submissions, Properties,
+                Users, Submissions, Properties,
                 IncomePropertyUkEntries, ExpensePropertyUkEntries,
                 IncomePropertyForeignEntries, ExpensePropertyForeignEntries,
                 IncomeDividendEntries, IncomeDividendForeignEntries, IncomeSavingsEntries,
@@ -96,7 +94,7 @@ class SpreadsheetExporterTest {
                 IncomeSavingsEntries, IncomeDividendForeignEntries, IncomeDividendEntries,
                 ExpensePropertyForeignEntries, IncomePropertyForeignEntries,
                 ExpensePropertyUkEntries, IncomePropertyUkEntries,
-                Properties, Submissions, Periods, Users,
+                Properties, Submissions, Users,
             )
         }
         dbFile.deleteIfExists()
@@ -115,12 +113,10 @@ class SpreadsheetExporterTest {
             countryCode = "FRA",
         )
 
-    private fun periodId(date: String) = PeriodRepository.getOrCreateStandard(date).id
-
     private fun addIncome(
         property: Property, date: String = "2026-05-01", amount: Double = 100.0, description: String = "Rent",
     ) = IncomePropertyUkRepository.recordPropertyIncome(
-        periodId(date), userId, property.id, IncomeCategory.TotalRentReceived.dbKey, amount, description, date,
+        userId, property.id, IncomeCategory.TotalRentReceived.dbKey, amount, description, date,
     )
 
     private fun workbookFor(vararg tables: ExportTable): XSSFWorkbook =
@@ -349,7 +345,7 @@ class SpreadsheetExporterTest {
         val property = ukProperty()
         val original = addIncome(property, amount = 100.0)
         IncomePropertyUkRepository.edit(
-            existingId = original.id, periodId = periodId("2026-05-01"), userId = userId,
+            existingId = original.id, userId = userId,
             propertyId = property.id, category = IncomeCategory.TotalRentReceived.dbKey,
             amount = 250.0, description = "Corrected", transactionDate = "2026-05-01",
         )
@@ -410,7 +406,7 @@ class SpreadsheetExporterTest {
     fun `expenses rows carry their property`() {
         val property = ukProperty()
         ExpensePropertyUkRepository.record(
-            periodId("2026-05-01"), userId, property.id, "RepairsAndMaintenance", 40.0, "Boiler", "2026-05-01",
+            userId, property.id, "RepairsAndMaintenance", 40.0, "Boiler", "2026-05-01",
         )
 
         val row = sheetDataFor(ExportTable.EXPENSES_PROPERTY_UK, userId, taxYear).rows.single()
@@ -423,7 +419,7 @@ class SpreadsheetExporterTest {
     fun `foreign income rows carry their property and a category label`() {
         val property = foreignProperty()
         IncomePropertyForeignRepository.recordForeignPropertyIncome(
-            periodId("2026-05-01"), userId, property.id, ForeignIncomeCategory.RentIncome.dbKey,
+            userId, property.id, ForeignIncomeCategory.RentIncome.dbKey,
             900.0, "May rent", "2026-05-01",
         )
 
@@ -438,7 +434,7 @@ class SpreadsheetExporterTest {
     fun `foreign expenses rows are exported for the selected year only`() {
         val property = foreignProperty()
         fun add(date: String, desc: String) = ExpensePropertyForeignRepository.recordForeignPropertyExpense(
-            periodId(date), userId, property.id, "Other", 25.0, desc, date,
+            userId, property.id, "Other", 25.0, desc, date,
         )
         add("2026-09-01", "in year")
         add("2027-09-01", "next year")

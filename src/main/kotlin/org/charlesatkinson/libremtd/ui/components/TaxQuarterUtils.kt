@@ -31,15 +31,20 @@ fun taxYearEnd(taxYear: String): String =
 
 /**
  * Returns the end date of the latest quarter whose end date is on or before
- * today, or null if the first quarter has not yet ended.
+ * [today], or null if the first quarter has not yet ended. This decides the
+ * "to" date of every cumulative submission to HMRC.
  *
  * Standard UK tax year quarters (6-Apr start):
  *   Q1  6 Apr – 5 Jul    due 7 Aug
  *   Q2  6 Jul – 5 Oct    due 7 Nov
  *   Q3  6 Oct – 5 Jan    due 7 Feb
  *   Q4  6 Jan – 5 Apr    due 7 May
+ *
+ * [today] is a parameter, defaulting to the current date, so the function
+ * can be tested. This is also the one place where calendar update periods
+ * would need to be added.
  */
-fun latestEndedQuarterDate(taxYear: String): String? {
+fun latestEndedQuarterDate(taxYear: String, today: LocalDate = LocalDate.now()): String? {
     val startYear = taxYear.take(4).toInt()
     val quarters = listOf(
         "$startYear-07-05",
@@ -47,11 +52,5 @@ fun latestEndedQuarterDate(taxYear: String): String? {
         "${startYear + 1}-01-05",
         "${startYear + 1}-04-05",
     )
-    val today = LocalDate.now()
     return quarters.lastOrNull { LocalDate.parse(it) <= today }
 }
-
-// standardQuarterBounds moved to database.PeriodRepository.kt, alongside
-// standardQuarterFor, so the standard quarter-boundary arithmetic they
-// share lives in one place rather than being duplicated between the
-// database and ui.components packages.

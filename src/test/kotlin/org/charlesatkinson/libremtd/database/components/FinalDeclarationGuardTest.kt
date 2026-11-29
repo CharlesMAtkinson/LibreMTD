@@ -20,7 +20,6 @@
 package org.charlesatkinson.libremtd.database.components
 
 import org.charlesatkinson.libremtd.database.SubmissionRepository
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -52,14 +51,14 @@ class FinalDeclarationGuardTest {
         dbFile = Files.createTempFile("libremtd-test-", ".sqlite")
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
-            SchemaUtils.create(Users, Periods, Submissions)
+            SchemaUtils.create(Users, Submissions)
         }
     }
 
     @AfterEach
     fun tearDown() {
         transaction(db) {
-            SchemaUtils.drop(Submissions, Periods, Users)
+            SchemaUtils.drop(Submissions, Users)
         }
         dbFile.deleteIfExists()
     }
@@ -77,7 +76,7 @@ class FinalDeclarationGuardTest {
 
     private fun declare(userId: Int, taxYear: String) {
         SubmissionRepository.record(
-            userId = userId, periodId = null, taxYear = taxYear,
+            userId = userId, taxYear = taxYear,
             submissionType = "final_declaration", hmrcResponse = "204",
         )
     }

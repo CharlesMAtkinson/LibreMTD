@@ -23,7 +23,6 @@ import org.charlesatkinson.libremtd.database.tables.ExpensePropertyForeignEntrie
 import org.charlesatkinson.libremtd.database.tables.ExpensePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyUkEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -55,7 +54,7 @@ class PropertyEntriesByYearTest {
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
             SchemaUtils.create(
-                Users, Periods, Submissions, Properties,
+                Users, Submissions, Properties,
                 IncomePropertyUkEntries, ExpensePropertyUkEntries,
                 IncomePropertyForeignEntries, ExpensePropertyForeignEntries,
             )
@@ -68,13 +67,11 @@ class PropertyEntriesByYearTest {
             SchemaUtils.drop(
                 ExpensePropertyForeignEntries, IncomePropertyForeignEntries,
                 ExpensePropertyUkEntries, IncomePropertyUkEntries,
-                Properties, Submissions, Periods, Users,
+                Properties, Submissions, Users,
             )
         }
         dbFile.deleteIfExists()
     }
-
-    private fun periodId(date: String) = PeriodRepository.getOrCreateStandard(date).id
 
     private fun ukProperty(address: String) =
         PropertyRepository.create(userId = 1, address = address, propertyType = PropertyType.UK, postcode = "AB1 2CD")
@@ -88,7 +85,7 @@ class PropertyEntriesByYearTest {
         val p2 = ukProperty("2 Low Street")
         fun add(p: Property, date: String, desc: String) =
             IncomePropertyUkRepository.recordPropertyIncome(
-                periodId = periodId(date), userId = 1, propertyId = p.id,
+                userId = 1, propertyId = p.id,
                 category = "TotalRentReceived", amount = 100.0, description = desc, transactionDate = date,
             )
         add(p1, "2026-05-01", "p1 in year")
@@ -105,7 +102,7 @@ class PropertyEntriesByYearTest {
         val p = ukProperty("1 High Street")
         fun add(date: String) =
             IncomePropertyUkRepository.recordPropertyIncome(
-                periodId = periodId(date), userId = 1, propertyId = p.id,
+                userId = 1, propertyId = p.id,
                 category = "TotalRentReceived", amount = 100.0, description = date, transactionDate = date,
             )
         add("2026-04-05")
@@ -122,11 +119,11 @@ class PropertyEntriesByYearTest {
     fun `UK income excludes superseded entries after an edit`() {
         val p = ukProperty("1 High Street")
         val original = IncomePropertyUkRepository.recordPropertyIncome(
-            periodId = periodId("2026-05-01"), userId = 1, propertyId = p.id,
+            userId = 1, propertyId = p.id,
             category = "TotalRentReceived", amount = 100.0, description = "Original", transactionDate = "2026-05-01",
         )
         IncomePropertyUkRepository.edit(
-            existingId = original.id, periodId = periodId("2026-05-01"), userId = 1, propertyId = p.id,
+            existingId = original.id, userId = 1, propertyId = p.id,
             category = "TotalRentReceived", amount = 150.0, description = "Corrected", transactionDate = "2026-05-01",
         )
 
@@ -141,7 +138,7 @@ class PropertyEntriesByYearTest {
         val p2 = ukProperty("2 Low Street")
         fun add(p: Property, date: String, desc: String) =
             ExpensePropertyUkRepository.record(
-                periodId = periodId(date), userId = 1, propertyId = p.id,
+                userId = 1, propertyId = p.id,
                 category = "RepairsAndMaintenance", amount = 50.0, description = desc, transactionDate = date,
             )
         add(p1, "2026-06-01", "p1 in year")
@@ -159,7 +156,7 @@ class PropertyEntriesByYearTest {
         val p2 = foreignProperty("20 Rue de Lyon")
         fun add(p: Property, date: String, desc: String) =
             IncomePropertyForeignRepository.recordForeignPropertyIncome(
-                periodId = periodId(date), userId = 1, propertyId = p.id,
+                userId = 1, propertyId = p.id,
                 category = "RentIncome", amount = 500.0, description = desc, transactionDate = date,
             )
         add(p1, "2026-08-01", "p1 in year")
@@ -177,7 +174,7 @@ class PropertyEntriesByYearTest {
         val p2 = foreignProperty("20 Rue de Lyon")
         fun add(p: Property, date: String, desc: String) =
             ExpensePropertyForeignRepository.recordForeignPropertyExpense(
-                periodId = periodId(date), userId = 1, propertyId = p.id,
+                userId = 1, propertyId = p.id,
                 category = "Other", amount = 25.0, description = desc, transactionDate = date,
             )
         add(p1, "2026-09-01", "p1 in year")

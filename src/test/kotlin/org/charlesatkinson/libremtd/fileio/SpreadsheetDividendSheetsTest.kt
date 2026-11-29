@@ -27,7 +27,6 @@ import org.charlesatkinson.libremtd.database.IncomeDividendRepository
 import org.charlesatkinson.libremtd.database.SubmissionRepository
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendForeignEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -70,7 +69,7 @@ class SpreadsheetDividendSheetsTest {
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
             SchemaUtils.create(
-                Users, Periods, Submissions, Properties,
+                Users, Submissions, Properties,
                 IncomeDividendEntries, IncomeDividendForeignEntries,
             )
         }
@@ -81,7 +80,7 @@ class SpreadsheetDividendSheetsTest {
         transaction(db) {
             SchemaUtils.drop(
                 IncomeDividendForeignEntries, IncomeDividendEntries,
-                Properties, Submissions, Periods, Users,
+                Properties, Submissions, Users,
             )
         }
         dbFile.deleteIfExists()
@@ -440,7 +439,7 @@ class SpreadsheetDividendSheetsTest {
             wb.sheetFor(ExportTable.INCOME_DIVIDENDS_FOREIGN),
             null, june1, DividendForeignCategory.ForeignDividend.label, "FRA", null, null, null, null, 50.0,
         )
-        SubmissionRepository.record(userId, null, taxYear, "final_declaration", "204")
+        SubmissionRepository.record(userId, taxYear, "final_declaration", "204")
 
         val result = import(wb)
 

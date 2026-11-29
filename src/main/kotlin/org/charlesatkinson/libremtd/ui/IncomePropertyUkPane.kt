@@ -31,7 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.charlesatkinson.libremtd.database.IncomePropertyUkEntry
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
-import org.charlesatkinson.libremtd.database.PeriodRepository
 import org.charlesatkinson.libremtd.database.Property
 import org.charlesatkinson.libremtd.database.PropertyType
 import org.charlesatkinson.libremtd.database.SubmissionRepository
@@ -266,9 +265,7 @@ class IncomePropertyUkPane(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val periodId = PeriodRepository.getOrCreateStandard(dateText).id
                 val entry = IncomePropertyUkRepository.recordPropertyIncome(
-                    periodId        = periodId,
                     userId          = userId,
                     propertyId      = property.id,
                     category        = category.dbKey,
@@ -360,10 +357,8 @@ class IncomePropertyUkPane(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val periodId = PeriodRepository.getOrCreateStandard(dateText).id
                 val edited = IncomePropertyUkRepository.edit(
                     existingId      = existingId,
-                    periodId        = periodId,
                     userId          = userId,
                     propertyId      = property.id,
                     category        = category.dbKey,

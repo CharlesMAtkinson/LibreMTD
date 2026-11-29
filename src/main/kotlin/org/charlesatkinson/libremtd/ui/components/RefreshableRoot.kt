@@ -26,17 +26,14 @@ import javafx.scene.layout.VBox
 /**
  * Wraps a pane's built content so MainWindow's pane cache can call
  * [refresh] on any cached pane that needs to reload data not known at
- * construction time — typically periods or obligations fetched from HMRC,
- * which don't exist until after a successful connection — without
- * MainWindow needing to know each pane's concrete type.
+ * construction time, typically obligations fetched from HMRC, which don't
+ * exist until after a successful connection, without MainWindow needing to
+ * know each pane's concrete type.
  *
  * See MainWindow.notifyConnected(), which calls [refresh] on every cached
- * pane wrapped this way after a successful HMRC connection.
- *
- * Originally introduced only for SubmissionsPane, as a bespoke nested
- * class there; pulled out into this shared class when the same need arose
- * for the four income/expense panes that host a PeriodSelector, so there
- * is exactly one such mechanism rather than several near-identical ones.
+ * pane wrapped this way after a successful HMRC connection, and
+ * MainWindow's resolvePane, which calls it on every revisit to a cached
+ * pane. Currently only SubmissionsPane is wrapped this way.
  *
  * @param content  The pane's actual UI, built as normal.
  * @param onRefresh Called by [refresh]. Typically a hosting pane's own

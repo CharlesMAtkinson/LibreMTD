@@ -24,7 +24,6 @@ import org.charlesatkinson.libremtd.database.IncomeDividendRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
-import org.charlesatkinson.libremtd.database.PeriodRepository
 import org.charlesatkinson.libremtd.database.PropertyType
 import org.charlesatkinson.libremtd.ui.DividendCategory
 import org.charlesatkinson.libremtd.ui.DividendForeignCategory
@@ -415,29 +414,25 @@ internal object IncomePropertyUkSheetSpec : EntrySheetSpec(
         }
 
     override fun insert(userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         IncomePropertyUkRepository.recordPropertyIncome(
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
     override fun edit(existingId: Int, userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         IncomePropertyUkRepository.edit(
             existingId      = existingId,
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
@@ -457,29 +452,25 @@ internal object IncomePropertyForeignSheetSpec : EntrySheetSpec(
         }
 
     override fun insert(userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         IncomePropertyForeignRepository.recordForeignPropertyIncome(
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
     override fun edit(existingId: Int, userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         IncomePropertyForeignRepository.edit(
             existingId      = existingId,
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
@@ -537,29 +528,25 @@ internal object ExpensePropertyUkSheetSpec : EntrySheetSpec(
         }
 
     override fun insert(userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         ExpensePropertyUkRepository.record(
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
     override fun edit(existingId: Int, userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         ExpensePropertyUkRepository.edit(
             existingId      = existingId,
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
@@ -579,29 +566,25 @@ internal object ExpensePropertyForeignSheetSpec : EntrySheetSpec(
         }
 
     override fun insert(userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         ExpensePropertyForeignRepository.recordForeignPropertyExpense(
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 
     override fun edit(existingId: Int, userId: Int, taxYear: String, values: Map<String, Any?>) {
-        val date = values.textValue("transaction_date")
         ExpensePropertyForeignRepository.edit(
             existingId      = existingId,
-            periodId        = PeriodRepository.getOrCreateStandard(date).id,
             userId          = userId,
             propertyId      = values.intValue("property_id"),
             category        = values.textValue("category"),
             amount          = values.moneyValue("amount"),
             description     = values.textValue("description"),
-            transactionDate = date,
+            transactionDate = values.textValue("transaction_date"),
         )
     }
 

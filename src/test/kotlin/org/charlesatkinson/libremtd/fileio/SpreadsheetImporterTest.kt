@@ -26,7 +26,6 @@ import org.charlesatkinson.libremtd.database.IncomeDividendRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
-import org.charlesatkinson.libremtd.database.PeriodRepository
 import org.charlesatkinson.libremtd.database.Property
 import org.charlesatkinson.libremtd.database.PropertyRepository
 import org.charlesatkinson.libremtd.database.PropertyType
@@ -38,7 +37,6 @@ import org.charlesatkinson.libremtd.database.tables.IncomeDividendForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -92,7 +90,7 @@ class SpreadsheetImporterTest {
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
             SchemaUtils.create(
-                Users, Periods, Submissions, Properties,
+                Users, Submissions, Properties,
                 IncomePropertyUkEntries, ExpensePropertyUkEntries,
                 IncomePropertyForeignEntries, ExpensePropertyForeignEntries,
                 IncomeDividendEntries, IncomeDividendForeignEntries, IncomeSavingsEntries,
@@ -107,7 +105,7 @@ class SpreadsheetImporterTest {
                 IncomeSavingsEntries, IncomeDividendForeignEntries, IncomeDividendEntries,
                 ExpensePropertyForeignEntries, IncomePropertyForeignEntries,
                 ExpensePropertyUkEntries, IncomePropertyUkEntries,
-                Properties, Submissions, Periods, Users,
+                Properties, Submissions, Users,
             )
         }
         dbFile.deleteIfExists()
@@ -127,12 +125,10 @@ class SpreadsheetImporterTest {
 
     private fun display(p: Property) = propertyDisplayString(p.address, p.postcode, p.countryCode)
 
-    private fun periodId(date: String) = PeriodRepository.getOrCreateStandard(date).id
-
     private fun seedIncome(
         property: Property, date: String = "2026-05-01", amount: Double = 100.0, description: String = "Rent",
     ) = IncomePropertyUkRepository.recordPropertyIncome(
-        periodId(date), userId, property.id, IncomeCategory.TotalRentReceived.dbKey, amount, description, date,
+        userId, property.id, IncomeCategory.TotalRentReceived.dbKey, amount, description, date,
     )
 
     private fun seedSavings(
@@ -177,7 +173,7 @@ class SpreadsheetImporterTest {
 
     private fun declareFinal() {
         SubmissionRepository.record(
-            userId = userId, periodId = null, taxYear = taxYear,
+            userId = userId, taxYear = taxYear,
             submissionType = "final_declaration", hmrcResponse = "204",
         )
     }
@@ -185,7 +181,7 @@ class SpreadsheetImporterTest {
     // ── inserting new rows ────────────────────────────────────────────────
 
     @Test
-    fun `a new UK income row is inserted through the repository and gets a standard period`() {
+    fun `a new UK income row is inserted through the repository with its date stored`() {
         val property = ukProperty()
         val wb = exportWorkbook(ExportTable.INCOME_PROPERTY_UK)
         appendRow(
@@ -203,11 +199,10 @@ class SpreadsheetImporterTest {
         assertEquals(123.45, entry.amount)
         assertEquals("June rent", entry.description)
         assertEquals("2026-06-01", entry.transactionDate)
-        assertEquals("#001", PeriodRepository.findById(entry.periodId)?.periodKey)
     }
 
     @Test
-    fun `a new expenses row is inserted with its property`() {
+    fun `a new expenses row is inserted with its property and date`() {
         val property = ukProperty()
         val wb = exportWorkbook(ExportTable.EXPENSES_PROPERTY_UK)
         appendRow(
@@ -220,7 +215,7 @@ class SpreadsheetImporterTest {
 
         val entry = ExpensePropertyUkRepository.currentPropertyExpensesForYear(userId, taxYear).single()
         assertEquals(property.id, entry.propertyId)
-        assertEquals("#002", PeriodRepository.findById(entry.periodId)?.periodKey)
+        assertEquals("2026-08-10", entry.transactionDate)
     }
 
     @Test
@@ -240,7 +235,7 @@ class SpreadsheetImporterTest {
         assertEquals(property.id, entry.propertyId)
         assertEquals(ForeignIncomeCategory.RentIncome.dbKey, entry.category)
         assertEquals(900.0, entry.amount)
-        assertEquals("#001", PeriodRepository.findById(entry.periodId)?.periodKey)
+        assertEquals("2026-06-01", entry.transactionDate)
     }
 
     @Test
@@ -258,7 +253,7 @@ class SpreadsheetImporterTest {
         val entry = ExpensePropertyForeignRepository.currentForeignPropertyExpensesForYear(userId, taxYear).single()
         assertEquals(property.id, entry.propertyId)
         assertEquals(ForeignExpenseCategory.RepairsAndMaintenance.dbKey, entry.category)
-        assertEquals("#002", PeriodRepository.findById(entry.periodId)?.periodKey)
+        assertEquals("2026-09-10", entry.transactionDate)
     }
 
     @Test
@@ -313,7 +308,7 @@ class SpreadsheetImporterTest {
         val current = IncomePropertyUkRepository.currentPropertyIncomeForYear(userId, taxYear).single()
         assertEquals(250.0, current.amount)
         assertTrue(current.id != original.id)
-        assertEquals(2, IncomePropertyUkRepository.historyForPeriod(original.periodId).size)
+        assertEquals(2, IncomePropertyUkRepository.historyForProperty(property.id).size)
     }
 
     @Test
@@ -333,7 +328,7 @@ class SpreadsheetImporterTest {
     @Test
     fun `an unchanged export creates no history`() {
         val property = ukProperty()
-        val entry = seedIncome(property)
+        seedIncome(property)
         val wb = exportWorkbook(ExportTable.INCOME_PROPERTY_UK)
 
         val summary = summaryOf(import(wb))
@@ -341,13 +336,13 @@ class SpreadsheetImporterTest {
         assertEquals(0, summary.inserted)
         assertEquals(0, summary.superseded)
         assertEquals(1, summary.unchanged)
-        assertEquals(1, IncomePropertyUkRepository.historyForPeriod(entry.periodId).size)
+        assertEquals(1, IncomePropertyUkRepository.historyForProperty(property.id).size)
     }
 
     @Test
     fun `a row with its editable cells removed is deleted`() {
         val property = ukProperty()
-        val entry = seedIncome(property)
+        seedIncome(property)
         val wb = exportWorkbook(ExportTable.INCOME_PROPERTY_UK)
         val row = wb.sheetFor(ExportTable.INCOME_PROPERTY_UK).getRow(2)
         for (ci in 2..6) row.removeCell(row.getCell(ci))
@@ -356,7 +351,7 @@ class SpreadsheetImporterTest {
 
         assertEquals(1, summary.deleted)
         assertTrue(IncomePropertyUkRepository.currentPropertyIncomeForYear(userId, taxYear).isEmpty())
-        assertNotNull(IncomePropertyUkRepository.historyForPeriod(entry.periodId).single().supersededAt)
+        assertNotNull(IncomePropertyUkRepository.historyForProperty(property.id).single().supersededAt)
     }
 
     @Test
@@ -376,7 +371,7 @@ class SpreadsheetImporterTest {
     fun `an edited foreign income row is superseded and replaced`() {
         val property = foreignProperty()
         val original = IncomePropertyForeignRepository.recordForeignPropertyIncome(
-            periodId("2026-05-01"), userId, property.id, ForeignIncomeCategory.RentIncome.dbKey,
+            userId, property.id, ForeignIncomeCategory.RentIncome.dbKey,
             900.0, "May rent", "2026-05-01",
         )
         val wb = exportWorkbook(ExportTable.INCOME_PROPERTY_FOREIGN)
@@ -590,14 +585,14 @@ class SpreadsheetImporterTest {
         val foreign = foreignProperty()
         seedIncome(uk)
         ExpensePropertyUkRepository.record(
-            periodId("2026-05-02"), userId, uk.id, ExpenseCategory.TravelCosts.dbKey, 30.0, "Fuel", "2026-05-02",
+            userId, uk.id, ExpenseCategory.TravelCosts.dbKey, 30.0, "Fuel", "2026-05-02",
         )
         IncomePropertyForeignRepository.recordForeignPropertyIncome(
-            periodId("2026-05-05"), userId, foreign.id, ForeignIncomeCategory.RentIncome.dbKey,
+            userId, foreign.id, ForeignIncomeCategory.RentIncome.dbKey,
             900.0, "May rent", "2026-05-05",
         )
         ExpensePropertyForeignRepository.recordForeignPropertyExpense(
-            periodId("2026-05-06"), userId, foreign.id, ForeignExpenseCategory.Other.dbKey,
+            userId, foreign.id, ForeignExpenseCategory.Other.dbKey,
             45.0, "Agent", "2026-05-06",
         )
         IncomeDividendRepository.recordDividend(

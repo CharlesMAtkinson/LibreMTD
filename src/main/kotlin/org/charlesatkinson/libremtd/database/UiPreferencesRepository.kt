@@ -30,7 +30,6 @@ object UiPreferencesRepository {
     const val KEY_LAST_EXPORT_DIR   = "export.lastDir"
     const val KEY_LAST_EXPORT_TABLE = "export.lastTable"
     const val KEY_LAST_HELP_TOPIC   = "help.lastTopic"
-    const val KEY_LAST_PERIOD_ID    = "selector.lastPeriodId"
     const val KEY_LAST_PROPERTY_ID  = "selector.lastPropertyId"
     const val KEY_LAST_TAX_YEAR     = "selector.lastTaxYear"
     const val KEY_WIN_HEIGHT        = "window.height"

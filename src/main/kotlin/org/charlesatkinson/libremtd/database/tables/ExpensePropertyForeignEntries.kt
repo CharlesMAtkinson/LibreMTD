@@ -28,11 +28,13 @@ import org.jetbrains.exposed.sql.Table
  * ProfessionalFees, TravelCosts, CostOfServices, ResidentialFinancialCost,
  * BroughtFwdResidentialFinancialCost, Other).
  *
+ * The tax year of an entry is worked out from transactionDate alone. There
+ * is deliberately no period column.
+ *
  * Note: the foreign cumulative endpoint has no consolidatedExpenses option.
  */
 object ExpensePropertyForeignEntries : Table("expense_property_foreign_entries") {
     val id              = integer("id").autoIncrement()
-    val periodId        = integer("period_id").references(Periods.id)
     val userId          = integer("user_id").references(Users.id)
     val propertyId      = integer("property_id").references(Properties.id)
     val category        = varchar("category", 64)

@@ -17,10 +17,7 @@
 
 package org.charlesatkinson.libremtd.ui.components
 
-internal data class PeriodItem(val id: Int, val label: String) {
-    override fun toString() = label
-}
-
+/** An entry in a tax year combo box, shown as the tax year text. */
 internal data class TaxYearItem(val value: String) {
     override fun toString() = value
 }

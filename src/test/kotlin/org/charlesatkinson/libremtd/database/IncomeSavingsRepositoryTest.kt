@@ -21,7 +21,6 @@ package org.charlesatkinson.libremtd.database
 
 import org.charlesatkinson.libremtd.database.components.FinalDeclarationLockedException
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -48,14 +47,14 @@ class IncomeSavingsRepositoryTest {
         dbFile = Files.createTempFile("libremtd-test-", ".sqlite")
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
-            SchemaUtils.create(Users, Periods, Submissions, IncomeSavingsEntries)
+            SchemaUtils.create(Users, Submissions, IncomeSavingsEntries)
         }
     }
 
     @AfterEach
     fun tearDown() {
         transaction(db) {
-            SchemaUtils.drop(IncomeSavingsEntries, Submissions, Periods, Users)
+            SchemaUtils.drop(IncomeSavingsEntries, Submissions, Users)
         }
         dbFile.deleteIfExists()
     }
@@ -101,7 +100,7 @@ class IncomeSavingsRepositoryTest {
             amount = 50.0, description = "Original", transactionDate = "2026-05-01",
         )
         SubmissionRepository.record(
-            userId = 1, periodId = null, taxYear = "2026-27",
+            userId = 1, taxYear = "2026-27",
             submissionType = "final_declaration", hmrcResponse = "204",
         )
 

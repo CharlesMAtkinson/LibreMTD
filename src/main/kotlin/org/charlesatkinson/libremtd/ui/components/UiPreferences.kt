@@ -41,10 +41,6 @@ class UiPreferences(private val userId: Int) {
         get() = UiPreferencesRepository.get(userId, UiPreferencesRepository.KEY_LAST_HELP_TOPIC)
         set(value) = UiPreferencesRepository.set(userId, UiPreferencesRepository.KEY_LAST_HELP_TOPIC, value)
 
-    var lastPeriodId: Int?
-        get() = UiPreferencesRepository.getInt(userId, UiPreferencesRepository.KEY_LAST_PERIOD_ID)
-        set(value) = UiPreferencesRepository.setInt(userId, UiPreferencesRepository.KEY_LAST_PERIOD_ID, value)
-
     var lastPropertyId: Int?
         get() = UiPreferencesRepository.getInt(userId, UiPreferencesRepository.KEY_LAST_PROPERTY_ID)
         set(value) = UiPreferencesRepository.setInt(userId, UiPreferencesRepository.KEY_LAST_PROPERTY_ID, value)

@@ -26,7 +26,6 @@ import org.charlesatkinson.libremtd.database.tables.IncomeDividendEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -65,7 +64,6 @@ object Database {
                 IncomePropertyForeignEntries,
                 IncomePropertyUkEntries,
                 IncomeSavingsEntries,
-                Periods,
                 Properties,
                 Submissions,
                 UiPreferences,

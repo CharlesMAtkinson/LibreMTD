@@ -163,7 +163,6 @@ class ForeignCumulativeSubmitSection(
                         withContext(Dispatchers.IO) {
                             SubmissionRepository.record(
                                 userId         = userId,
-                                periodId       = null,
                                 taxYear        = taxYear,
                                 submissionType = "cumulative-foreign",
                                 hmrcResponse   = result.statusCode.toString(),

@@ -21,7 +21,6 @@ package org.charlesatkinson.libremtd.database
 
 import org.charlesatkinson.libremtd.database.components.FinalDeclarationLockedException
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendForeignEntries
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -48,14 +47,14 @@ class IncomeDividendForeignRepositoryTest {
         dbFile = Files.createTempFile("libremtd-test-", ".sqlite")
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
-            SchemaUtils.create(Users, Periods, Submissions, IncomeDividendForeignEntries)
+            SchemaUtils.create(Users, Submissions, IncomeDividendForeignEntries)
         }
     }
 
     @AfterEach
     fun tearDown() {
         transaction(db) {
-            SchemaUtils.drop(IncomeDividendForeignEntries, Submissions, Periods, Users)
+            SchemaUtils.drop(IncomeDividendForeignEntries, Submissions, Users)
         }
         dbFile.deleteIfExists()
     }
@@ -108,7 +107,7 @@ class IncomeDividendForeignRepositoryTest {
             taxableAmount = 90.0, transactionDate = "2026-05-01",
         )
         SubmissionRepository.record(
-            userId = 1, periodId = null, taxYear = "2026-27",
+            userId = 1, taxYear = "2026-27",
             submissionType = "final_declaration", hmrcResponse = "204",
         )
 

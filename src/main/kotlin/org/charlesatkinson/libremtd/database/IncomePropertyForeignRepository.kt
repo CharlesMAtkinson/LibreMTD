@@ -27,7 +27,6 @@ import java.time.LocalDateTime
 
 data class IncomePropertyForeignEntry(
     val id: Int,
-    val periodId: Int,
     val userId: Int,
     val propertyId: Int,
     val category: String,
@@ -41,7 +40,6 @@ data class IncomePropertyForeignEntry(
 object IncomePropertyForeignRepository {
 
     fun recordForeignPropertyIncome(
-        periodId: Int,
         userId: Int,
         propertyId: Int,
         category: String,
@@ -54,7 +52,6 @@ object IncomePropertyForeignRepository {
 
             val now = LocalDateTime.now().toString()
             val id = IncomePropertyForeignEntries.insert {
-                it[IncomePropertyForeignEntries.periodId]        = periodId
                 it[IncomePropertyForeignEntries.userId]          = userId
                 it[IncomePropertyForeignEntries.propertyId]      = propertyId
                 it[IncomePropertyForeignEntries.category]        = category
@@ -67,7 +64,6 @@ object IncomePropertyForeignRepository {
 
             IncomePropertyForeignEntry(
                 id              = id,
-                periodId        = periodId,
                 userId          = userId,
                 propertyId      = propertyId,
                 category        = category,
@@ -81,7 +77,6 @@ object IncomePropertyForeignRepository {
 
     fun edit(
         existingId: Int,
-        periodId: Int,
         userId: Int,
         propertyId: Int,
         category: String,
@@ -99,7 +94,6 @@ object IncomePropertyForeignRepository {
             }
 
             val id = IncomePropertyForeignEntries.insert {
-                it[IncomePropertyForeignEntries.periodId]        = periodId
                 it[IncomePropertyForeignEntries.userId]          = userId
                 it[IncomePropertyForeignEntries.propertyId]      = propertyId
                 it[IncomePropertyForeignEntries.category]        = category
@@ -112,7 +106,6 @@ object IncomePropertyForeignRepository {
 
             IncomePropertyForeignEntry(
                 id              = id,
-                periodId        = periodId,
                 userId          = userId,
                 propertyId      = propertyId,
                 category        = category,
@@ -176,37 +169,17 @@ object IncomePropertyForeignRepository {
         }
     }
 
-    fun currentForPeriod(periodId: Int): List<IncomePropertyForeignEntry> {
+    /** Every entry ever recorded for one property, superseded ones included,
+     *  oldest first. The audit trail of what was entered and later changed. */
+    fun historyForProperty(propertyId: Int): List<IncomePropertyForeignEntry> {
         return transaction {
             IncomePropertyForeignEntries
                 .selectAll()
-                .where {
-                    (IncomePropertyForeignEntries.periodId eq periodId) and
-                            IncomePropertyForeignEntries.supersededAt.isNull()
-                }
-                .map { row -> row.toIncomePropertyForeignEntry() }
-        }
-    }
-
-    fun currentForPeriodAndProperty(periodId: Int, propertyId: Int): List<IncomePropertyForeignEntry> {
-        return transaction {
-            IncomePropertyForeignEntries
-                .selectAll()
-                .where {
-                    (IncomePropertyForeignEntries.periodId eq periodId) and
-                            (IncomePropertyForeignEntries.propertyId eq propertyId) and
-                            IncomePropertyForeignEntries.supersededAt.isNull()
-                }
-                .map { row -> row.toIncomePropertyForeignEntry() }
-        }
-    }
-
-    fun historyForPeriod(periodId: Int): List<IncomePropertyForeignEntry> {
-        return transaction {
-            IncomePropertyForeignEntries
-                .selectAll()
-                .where { IncomePropertyForeignEntries.periodId eq periodId }
-                .orderBy(IncomePropertyForeignEntries.recordedAt, SortOrder.ASC)
+                .where { IncomePropertyForeignEntries.propertyId eq propertyId }
+                .orderBy(
+                    IncomePropertyForeignEntries.recordedAt to SortOrder.ASC,
+                    IncomePropertyForeignEntries.id to SortOrder.ASC,
+                )
                 .map { row -> row.toIncomePropertyForeignEntry() }
         }
     }
@@ -224,7 +197,6 @@ object IncomePropertyForeignRepository {
 
     private fun ResultRow.toIncomePropertyForeignEntry() = IncomePropertyForeignEntry(
         id              = this[IncomePropertyForeignEntries.id],
-        periodId        = this[IncomePropertyForeignEntries.periodId],
         userId          = this[IncomePropertyForeignEntries.userId],
         propertyId      = this[IncomePropertyForeignEntries.propertyId],
         category        = this[IncomePropertyForeignEntries.category],

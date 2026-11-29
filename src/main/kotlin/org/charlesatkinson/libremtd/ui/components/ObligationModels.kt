@@ -20,8 +20,9 @@ package org.charlesatkinson.libremtd.ui
 /**
  * One HMRC quarterly obligation.
  *
- * [periodKey] is the short HMRC code for this period, e.g. "#001" — this is
- * what gets stored in the database's Periods table.
+ * [periodKey] is the short HMRC code for this period, e.g. "#001". It is
+ * shown in the Obligations table and used by the final declaration check.
+ * Obligations are fetched live from HMRC and are not stored in the database.
  *
  * [displayLabel] is the fuller human-readable summary shown in the
  * Obligations table, e.g. "2026-27  #001  6 Apr to 5 Jul". Kept separate

@@ -138,7 +138,6 @@ class CumulativeSubmitSection(
                 withContext(Dispatchers.IO) {
                     SubmissionRepository.record(
                         userId         = userId,
-                        periodId       = null,
                         taxYear        = taxYear,
                         submissionType = "cumulative",
                         hmrcResponse   = result.statusCode.toString(),

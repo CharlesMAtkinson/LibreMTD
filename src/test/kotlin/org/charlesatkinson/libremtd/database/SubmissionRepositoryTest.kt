@@ -19,7 +19,6 @@
 
 package org.charlesatkinson.libremtd.database
 
-import org.charlesatkinson.libremtd.database.tables.Periods
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -51,14 +50,14 @@ class SubmissionRepositoryTest {
         dbFile = Files.createTempFile("libremtd-test-", ".sqlite")
         db = Database.connect("jdbc:sqlite:${dbFile}", driver = "org.sqlite.JDBC")
         transaction(db) {
-            SchemaUtils.create(Users, Periods, Submissions)
+            SchemaUtils.create(Users, Submissions)
         }
     }
 
     @AfterEach
     fun tearDown() {
         transaction(db) {
-            SchemaUtils.drop(Submissions, Periods, Users)
+            SchemaUtils.drop(Submissions, Users)
         }
         dbFile.deleteIfExists()
     }
@@ -85,7 +84,6 @@ class SubmissionRepositoryTest {
         insertUser(1)
         SubmissionRepository.record(
             userId         = 1,
-            periodId       = null,
             taxYear        = "2026-27",
             submissionType = "final_declaration",
             hmrcResponse   = "204",
@@ -98,7 +96,6 @@ class SubmissionRepositoryTest {
         insertUser(1)
         SubmissionRepository.record(
             userId         = 1,
-            periodId       = null,
             taxYear        = "2025-26",
             submissionType = "final_declaration",
             hmrcResponse   = "204",
@@ -112,7 +109,6 @@ class SubmissionRepositoryTest {
         insertUser(2)
         SubmissionRepository.record(
             userId         = 1,
-            periodId       = null,
             taxYear        = "2026-27",
             submissionType = "final_declaration",
             hmrcResponse   = "204",
@@ -125,7 +121,6 @@ class SubmissionRepositoryTest {
         insertUser(1)
         SubmissionRepository.record(
             userId         = 1,
-            periodId       = null,
             taxYear        = "2026-27",
             submissionType = "cumulative",
             hmrcResponse   = "204",
@@ -138,7 +133,6 @@ class SubmissionRepositoryTest {
         insertUser(1)
         SubmissionRepository.record(
             userId         = 1,
-            periodId       = null,
             taxYear        = "2026-27",
             submissionType = "final_declaration",
             hmrcResponse   = "500",

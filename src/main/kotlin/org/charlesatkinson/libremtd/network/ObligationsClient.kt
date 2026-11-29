@@ -139,9 +139,8 @@ internal fun buildObligation(detail: ObligationDetail): Obligation {
         )
     } catch (_: DateTimeParseException) {
         // Dates didn't parse — fall back to something that displays without
-        // crashing. taxYear is deliberately left blank so a caller that
-        // persists obligations to the Periods table knows to skip this one
-        // rather than write a row with an unknown tax year.
+        // crashing. taxYear is deliberately left blank so a caller can tell
+        // that this obligation's tax year is unknown.
         val fallbackKey = detail.periodKey ?: detail.periodStartDate
         Obligation(
             periodKey    = fallbackKey,
