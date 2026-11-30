@@ -257,10 +257,14 @@ class DividendIncomePane(
         }
         ukCancelEditBtn = newCancelEditBtn
 
+        // Field order matches the column order of the entries table:
+        // Date, Type, Description, Amount.
         return entryFormCard(ukFormHeading,
             HBox(10.0).apply {
                 alignment = Pos.CENTER_LEFT
                 children.addAll(
+                    ukDateField,
+                    infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
                     ukCategoryPicker,
                     infoPopup(
                         "Select 'Dividends from UK companies' for cash dividends from UK-listed " +
@@ -268,12 +272,10 @@ class DividendIncomePane(
                                 "amounts on tax certificates from fund platforms such as Vanguard or iShares " +
                                 "(unit trusts and OEICs)."
                     ),
-                    ukAmountField,
-                    infoPopup("The dividend amount in pounds, as shown on your dividend voucher or tax certificate."),
                     ukDescField,
                     infoPopup("A note to help you identify this entry, e.g. 'Lloyds Banking Group Q2 dividend'."),
-                    ukDateField,
-                    infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
+                    ukAmountField,
+                    infoPopup("The dividend amount in pounds, as shown on your dividend voucher or tax certificate."),
                     newAddBtn,
                     newCancelEditBtn,
                 )
@@ -289,13 +291,15 @@ class DividendIncomePane(
         val desc       = ukDescField.text.trim()
         val errors     = mutableListOf<String>()
 
+        // Checked in the same order as the form and table:
+        // Date, Type, Description, Amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
         if (category == null)            errors += "Please select a dividend type."
+        if (desc.isBlank())              errors += "Please enter a description."
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
-        if (desc.isBlank())              errors += "Please enter a description."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
 
@@ -380,13 +384,15 @@ class DividendIncomePane(
         val desc       = ukDescField.text.trim()
         val errors     = mutableListOf<String>()
 
+        // Checked in the same order as the form and table:
+        // Date, Type, Description, Amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
         if (category == null)            errors += "Please select a dividend type."
+        if (desc.isBlank())              errors += "Please enter a description."
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
-        if (desc.isBlank())              errors += "Please enter a description."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
 
@@ -544,10 +550,14 @@ class DividendIncomePane(
         }
         scalarCancelEditBtn = newCancelEditBtn
 
+        // Field order matches the column order of the entries table:
+        // Date, Type, Customer reference, Gross amount.
         return entryFormCard(scalarFormHeading,
             HBox(10.0).apply {
                 alignment = Pos.CENTER_LEFT
                 children.addAll(
+                    scalarDateField,
+                    infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
                     scalarCategoryPicker,
                     infoPopup(
                         "Select 'Stock Dividend' when a company issues new shares instead of paying cash. "+
@@ -565,12 +575,10 @@ class DividendIncomePane(
                                 "participator (shareholder/director). The written-off amount is treated as a deemed " +
                                 "dividend."
                     ),
-                    scalarAmountField,
-                    infoPopup("Gross amount (£)."),
                     scalarRefField,
                     infoPopup("A note to help you identify this entry, e.g. 'Lloyds Banking Group Q2 dividend'."),
-                    scalarDateField,
-                    infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
+                    scalarAmountField,
+                    infoPopup("Gross amount (£)."),
                     newAddBtn,
                     newCancelEditBtn,
                 )
@@ -586,12 +594,14 @@ class DividendIncomePane(
         val dateText   = scalarDateField.text.trim()
         val errors     = mutableListOf<String>()
 
+        // Checked in the same order as the form and table:
+        // Date, Type, (Reference is optional), Gross amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
         if (category == null)            errors += "Please select a type."
         if (amountText.isBlank())        errors += "Please enter a gross amount."
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
 
@@ -677,12 +687,14 @@ class DividendIncomePane(
         val dateText   = scalarDateField.text.trim()
         val errors     = mutableListOf<String>()
 
+        // Checked in the same order as the form and table:
+        // Date, Type, (Reference is optional), Gross amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
         if (category == null)            errors += "Please select a type."
         if (amountText.isBlank())        errors += "Please enter a gross amount."
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
 
@@ -845,16 +857,19 @@ class DividendIncomePane(
         return entryFormCard(foreignFormHeading,
             VBox(8.0).apply {
                 children.addAll(
+                    // First row matches the first columns of the entries
+                    // table: Date, Type, Country.
                     HBox(10.0).apply {
                         alignment = Pos.CENTER_LEFT
                         children.addAll(
+                            foreignDateField,
+                            infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
                             foreignCategoryPicker,
                             foreignCountryField,
                             infoPopup("Three letter country code, for example FRA"),
-                            foreignDateField,
-                            infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
                         )
                     },
+                    // Second row: the amounts, in table column order.
                     HBox(10.0).apply {
                         alignment = Pos.CENTER_LEFT
                         children.addAll(
@@ -874,6 +889,7 @@ class DividendIncomePane(
                             infoPopup("Taxable amount (£)"),
                         )
                     },
+                    // Third row: FTCR, which is the last table column.
                     HBox(10.0).apply {
                         alignment = Pos.CENTER_LEFT
                         children.addAll(
@@ -907,12 +923,14 @@ class DividendIncomePane(
         val taxable   = taxableText.toDoubleOrNull()
 
         val errors = mutableListOf<String>()
-        if (category == null)    errors += "Please select a type."
-        if (countryRaw.isBlank()) errors += "Please enter a country code."
-        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
-            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
+        // Checked in the same order as the form and table:
+        // Date, Type, Country, Amount before tax, Tax taken off, SWT, Taxable.
         if (dateText.isBlank())           errors += "Please enter a transaction date."
         else if (!isValidDate(dateText))  errors += "Date must be in format YYYY-MM-DD."
+        if (category == null)             errors += "Please select a type."
+        if (countryRaw.isBlank())         errors += "Please enter a country code."
+        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
+            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
         if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
         if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
         if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
@@ -1019,12 +1037,14 @@ class DividendIncomePane(
         val taxable   = taxableText.toDoubleOrNull()
 
         val errors = mutableListOf<String>()
-        if (category == null)    errors += "Please select a type."
-        if (countryRaw.isBlank()) errors += "Please enter a country code."
-        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
-            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
+        // Checked in the same order as the form and table:
+        // Date, Type, Country, Amount before tax, Tax taken off, SWT, Taxable.
         if (dateText.isBlank())           errors += "Please enter a transaction date."
         else if (!isValidDate(dateText))  errors += "Date must be in format YYYY-MM-DD."
+        if (category == null)             errors += "Please select a type."
+        if (countryRaw.isBlank())         errors += "Please enter a country code."
+        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
+            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
         if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
         if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
         if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
@@ -1103,33 +1123,33 @@ class DividendIncomePane(
                     prefWidth = 130.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.amountBeforeTax?.let { v -> "£%.2f".format(v) } ?: "—")
+                        SimpleStringProperty(it.value.amountBeforeTax?.let { v -> "£%.2f".format(v) } ?: "-")
                     }
                 },
                 TableColumn<IncomeDividendForeignEntry, String>("Tax taken off").apply {
                     prefWidth = 120.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.taxTakenOff?.let { v -> "£%.2f".format(v) } ?: "—")
+                        SimpleStringProperty(it.value.taxTakenOff?.let { v -> "£%.2f".format(v) } ?: "-")
                     }
                 },
                 TableColumn<IncomeDividendForeignEntry, String>("SWT").apply {
                     prefWidth = 100.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.specialWithholdingTax?.let { v -> "£%.2f".format(v) } ?: "—")
-                    }
-                },
-                TableColumn<IncomeDividendForeignEntry, String>("FTCR").apply {
-                    prefWidth = 55.0
-                    setCellValueFactory {
-                        SimpleStringProperty(if (it.value.foreignTaxCreditRelief) "Yes" else "No")
+                        SimpleStringProperty(it.value.specialWithholdingTax?.let { v -> "£%.2f".format(v) } ?: "-")
                     }
                 },
                 TableColumn<IncomeDividendForeignEntry, String>("Taxable").apply {
                     prefWidth = 110.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory { SimpleStringProperty("£%.2f".format(it.value.taxableAmount)) }
+                },
+                TableColumn<IncomeDividendForeignEntry, String>("FTCR").apply {
+                    prefWidth = 55.0
+                    setCellValueFactory {
+                        SimpleStringProperty(if (it.value.foreignTaxCreditRelief) "Yes" else "No")
+                    }
                 },
             )
         }

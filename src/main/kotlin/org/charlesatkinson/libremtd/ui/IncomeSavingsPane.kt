@@ -190,9 +190,11 @@ class IncomeSavingsPane(
             children.addAll(
                 entryFormHeading,
                 Separator(),
+                // Field order matches the column order of the entries
+                // table: Date, Category, Description, Amount.
                 HBox(10.0).apply {
                     alignment = Pos.CENTER_LEFT
-                    children.addAll(categoryPicker, amountField, descField, dateField, newAddBtn, newCancelEditBtn)
+                    children.addAll(dateField, categoryPicker, descField, amountField, newAddBtn, newCancelEditBtn)
                 },
             )
         }
@@ -206,13 +208,15 @@ class IncomeSavingsPane(
         val desc       = descField.text.trim()
         val dateText   = dateField.text.trim()
 
+        // Checked in the same order as the form and table:
+        // Date, Category, Description, Amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD (e.g. 2025-07-15)."
         if (category == null)            errors += "Please select a category."
+        if (desc.isBlank())              errors += "Please enter a description."
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 125.50)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
-        if (desc.isBlank())              errors += "Please enter a description."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD (e.g. 2025-07-15)."
 
         if (errors.isNotEmpty()) {
             Dialogs.showError(errors.joinToString("\n"), title = "Validation Error")
@@ -311,13 +315,15 @@ class IncomeSavingsPane(
         val desc       = descField.text.trim()
         val dateText   = dateField.text.trim()
 
+        // Checked in the same order as the form and table:
+        // Date, Category, Description, Amount.
+        if (dateText.isBlank())          errors += "Please enter a transaction date."
+        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD (e.g. 2025-07-15)."
         if (category == null)            errors += "Please select a category."
+        if (desc.isBlank())              errors += "Please enter a description."
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 125.50)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
-        if (desc.isBlank())              errors += "Please enter a description."
-        if (dateText.isBlank())          errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText)) errors += "Date must be in format YYYY-MM-DD (e.g. 2025-07-15)."
 
         if (errors.isNotEmpty()) {
             Dialogs.showError(errors.joinToString("\n"), title = "Validation Error")
