@@ -21,16 +21,20 @@ import javafx.application.Application
 import javafx.scene.Scene
 import javafx.scene.image.Image
 import javafx.stage.Stage
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.Database
+import org.charlesatkinson.libremtd.security.AuthorisationWindow
+import org.charlesatkinson.libremtd.ui.HelpWindow
 import org.charlesatkinson.libremtd.ui.LoginScreen
 import org.charlesatkinson.libremtd.utils.AppPaths
 import org.charlesatkinson.libremtd.utils.Config
 import org.charlesatkinson.libremtd.utils.SessionInstanceLock
 import org.charlesatkinson.libremtd.utils.enforceLogFilePermissions
+import org.charlesatkinson.libremtd.utils.exitWhenClosed
 import org.charlesatkinson.libremtd.utils.scheduleLogFilePermissionEnforcement
 
 private val logger = KotlinLogging.logger {}
@@ -91,6 +95,19 @@ class LibreMTD : Application() {
                 show()
             }
 
+            // Closing the main window quits LibreMTD, whatever other
+            // windows are open. The primary stage is reused for the login
+            // screen and the main window, and is never hidden for any other
+            // reason, so "main window closed" and "quit" mean the same thing.
+            // The two explicit closes let the authorisation flow end as
+            // cancelled, and are the same two that a log out makes.
+            // Platform.exit() then closes any other window and calls stop().
+            exitWhenClosed(primaryStage, beforeExit = {
+                logger.info { "Main window closed, so quitting" }
+                HelpWindow.close()
+                AuthorisationWindow.closeIfOpen()
+            })
+
             logger.info { "Application started successfully" }
 
         } catch (e: Exception) {
@@ -105,6 +122,7 @@ class LibreMTD : Application() {
         // anyway; releasing it explicitly just makes the intent visible.
         SessionInstanceLock.release()
         Database.close()
+        applicationScope.cancel()
         super.stop()
     }
 }
