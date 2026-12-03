@@ -28,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -93,6 +94,18 @@ class UserRepositoryTest {
 
         assertNull(second)
         assertEquals(1, transaction(db) { Users.selectAll().count() }.toInt())
+    }
+
+    @Test
+    fun `createUser rejects a user name which breaks the user name rules`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            UserRepository.createUser("app", "Password1")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            UserRepository.createUser("ab/cd", "Password1")
+        }
+
+        assertEquals(0, transaction(db) { Users.selectAll().count() }.toInt())
     }
 
     @Test

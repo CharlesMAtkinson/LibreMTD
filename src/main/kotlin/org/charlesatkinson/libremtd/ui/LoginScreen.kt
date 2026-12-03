@@ -38,14 +38,19 @@ import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.ui.components.ThemeManager
 import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.utils.AppPaths
+import org.charlesatkinson.libremtd.utils.RegistrationRules
 import org.charlesatkinson.libremtd.utils.SessionInstanceLock
 import org.charlesatkinson.libremtd.utils.UserInstanceLock
 import org.charlesatkinson.libremtd.utils.UserLogging
+import org.charlesatkinson.libremtd.utils.UserNameRules
 import org.charlesatkinson.libremtd.utils.enforceLogFilePermissions
 import java.time.LocalDateTime
 
 private val logger = KotlinLogging.logger {}
 private val settingsRepository = SettingsRepository()
+
+private const val STATUS_ERROR_CLASS = "status-error"
+private const val STATUS_SUCCESS_CLASS = "status-success"
 
 /**
  * @param autoLogin When true (the default) and development mode is on, logs
@@ -154,7 +159,7 @@ class LoginScreen(
         buttonBox.children.addAll(loginButton, registerButton)
 
         statusLabel.apply {
-            styleClass.add("status-error")
+            styleClass.add(STATUS_ERROR_CLASS)
             isWrapText = true
             maxWidth = 340.0
             // Without this, the VBox can size the label to the one-line height
@@ -178,6 +183,29 @@ class LoginScreen(
         root.children.addAll(title, subtitle, formBox)
     }
 
+    /**
+     * Gives the status label exactly one of the two status style classes.
+     * The colours live in the theme's CSS file (.status-error and
+     * .status-success). Only these two classes are touched, so the label's
+     * built-in "label" class is kept.
+     */
+    private fun setStatusClass(success: Boolean) {
+        statusLabel.styleClass.removeAll(STATUS_ERROR_CLASS, STATUS_SUCCESS_CLASS)
+        statusLabel.styleClass.add(if (success) STATUS_SUCCESS_CLASS else STATUS_ERROR_CLASS)
+    }
+
+    /** Shows [message] in the status label with the theme's error look. */
+    private fun showStatus(message: String) {
+        setStatusClass(success = false)
+        statusLabel.text = message
+    }
+
+    /** Shows [message] in the status label with the theme's success look. */
+    private fun showSuccess(message: String) {
+        setStatusClass(success = true)
+        statusLabel.text = message
+    }
+
     private fun setupEventHandlers() {
         loginButton.setOnAction {
             handleLogin()
@@ -198,12 +226,23 @@ class LoginScreen(
         val password = passwordField.text
 
         if (username.isEmpty() || password.isEmpty()) {
-            statusLabel.text = "Please enter username and password"
+            showStatus("Please enter username and password")
+            return
+        }
+
+        // A name which breaks the user name rules cannot belong to an
+        // account, and must never get as far as UserLogging, which uses the
+        // user name as a file name. The user sees the same message as for a
+        // wrong password, so this reveals nothing.
+        if (UserNameRules.validate(username) != null) {
+            logger.warn { "Login refused: the user name entered does not satisfy the user name rules" }
+            showStatus("Invalid username or password")
+            passwordField.clear()
             return
         }
 
         loginButton.isDisable = true
-        statusLabel.text = "Logging in..."
+        showStatus("Logging in...")
 
         scope.launch {
             // The instance lock is taken straight after authentication, so
@@ -219,7 +258,7 @@ class LoginScreen(
 
                 when {
                     user == null -> {
-                        statusLabel.text = "Invalid username or password"
+                        showStatus("Invalid username or password")
                         passwordField.clear()
                     }
 
@@ -227,14 +266,16 @@ class LoginScreen(
 
                     lockOutcome is UserInstanceLock.Outcome.HeldElsewhere -> {
                         logger.warn { "Login refused for ${user.username}: already logged in in ${lockOutcome.holder}" }
-                        statusLabel.text = "${user.username} is already logged in in another LibreMTD window " +
-                                "(${lockOutcome.holder}).  Close that window first."
+                        showStatus(
+                            "${user.username} is already logged in in another LibreMTD window " +
+                                    "(${lockOutcome.holder}).  Close that window first."
+                        )
                         passwordField.clear()
                     }
 
                     lockOutcome is UserInstanceLock.Outcome.Failed -> {
                         logger.error { "Login refused for ${user.username}: ${lockOutcome.message}" }
-                        statusLabel.text = lockOutcome.message
+                        showStatus(lockOutcome.message)
                         passwordField.clear()
                     }
                 }
@@ -262,7 +303,7 @@ class LoginScreen(
                     )
                     logger.info { "Restored valid tokens from database for userId=${user.id}" }
                 } else {
-                    logger.info { "Stored tokens expired — user will need to reconnect to HMRC" }
+                    logger.info { "Stored tokens expired – user will need to reconnect to HMRC" }
                 }
             }
         }
@@ -274,7 +315,7 @@ class LoginScreen(
             SessionInstanceLock.release()
             UserLogging.clearCurrentUser()
             TokenStore.clearMemory()
-            statusLabel.text = "Could not open the main window – see the log"
+            showStatus("Could not open the main window – see the log")
         }
     }
 
@@ -290,13 +331,11 @@ class LoginScreen(
 
                 withContext(Dispatchers.JavaFx) {
                     if (user != null) {
-                        statusLabel.style = "-fx-text-fill: #4CAF50;"
-                        statusLabel.text = "Account created! Please login."
+                        showSuccess("Account created! Please login.")
                         usernameField.text = username
                         passwordField.clear()
                     } else {
-                        statusLabel.style = "-fx-text-fill: #d32f2f;"
-                        statusLabel.text = "Username already exists"
+                        showStatus("Username already exists")
                     }
                 }
             }
@@ -406,17 +445,31 @@ class LoginScreen(
  * Asks for a new user name and password. The result is (user name,
  * password), with the user name already trimmed so it matches what the
  * login form will later look up.
+ *
+ * The Register button stays disabled until [RegistrationRules.canRegister]
+ * is satisfied, and a hint under the fields always names the reason while
+ * it is disabled (once the user has typed something in the relevant field).
  */
 class RegisterDialog(ownerStage: Stage) : Dialog<Pair<String, String>>() {
     private val usernameField = TextField()
     private val passwordField = PasswordField()
     private val confirmPasswordField = PasswordField()
+    private val hintLabel = Label()
 
     init {
         initOwner(ownerStage)
 
         title = "Register New Account"
         headerText = "Create a new LibreMTD account"
+
+        hintLabel.apply {
+            styleClass.add(STATUS_ERROR_CLASS)
+            isWrapText = true
+            maxWidth = 320.0
+            // Room for two lines, so the dialog does not need to grow when
+            // a hint first appears.
+            minHeight = 40.0
+        }
 
         val grid = GridPane().apply {
             hgap = 10.0
@@ -432,6 +485,8 @@ class RegisterDialog(ownerStage: Stage) : Dialog<Pair<String, String>>() {
 
         grid.add(Label("Confirm Password:"), 0, 2)
         grid.add(confirmPasswordField, 1, 2)
+
+        grid.add(hintLabel, 0, 3, 2, 1)
 
         dialogPane.content = grid
 
@@ -455,9 +510,8 @@ class RegisterDialog(ownerStage: Stage) : Dialog<Pair<String, String>>() {
             val password = passwordField.text
             val confirmPassword = confirmPasswordField.text
 
-            registerButton.isDisable = username.length < 3 ||
-                    password.length < 8 ||
-                    password != confirmPassword
+            hintLabel.text = RegistrationRules.hint(username, password, confirmPassword)
+            registerButton.isDisable = !RegistrationRules.canRegister(username, password, confirmPassword)
         }
 
         usernameField.textProperty().addListener { _, _, _ -> validateInputs() }

@@ -53,24 +53,28 @@ internal fun xdgAppDir(envValue: String?, home: String, defaultRelative: String)
  * where the state directory is [envValue] (XDG_STATE_HOME) if that is an
  * absolute path, otherwise "<home>/.local/state".
  *
- * The directory name is [userName] reduced by [UserLogging.logNameFor], the
- * same reduction used for log file names, so it is always a safe single path
- * element (a user name can never be a path or a hidden directory) and it
- * matches the user's log file name. An already reduced name is unchanged by
- * the reduction, so the current log name can be passed in directly. Two
- * different user names can reduce to the same directory name, exactly as for
- * log files; the only effect is that they share a directory.
+ * The directory name is [userName] unchanged, the same as the user's log
+ * file name. That is safe only because [UserNameRules] allows nothing which
+ * is special in a Linux path, so a name which breaks the rules is refused
+ * with [IllegalArgumentException]: a user name can never become a path or a
+ * hidden directory.
  *
  * Per user, so that whatever HMRC's sign-in pages remember is not shared
  * between LibreMTD users.
  *
  * A top-level function, like [xdgAppDir], so tests can call it without any
  * directory being created.
+ *
+ * @throws IllegalArgumentException if [userName] breaks [UserNameRules].
  */
-internal fun xdgWebViewDir(envValue: String?, home: String, userName: String): Path =
-    xdgAppDir(envValue, home, ".local/state")
+internal fun xdgWebViewDir(envValue: String?, home: String, userName: String): Path {
+    require(UserNameRules.validate(userName) == null) {
+        "The user name does not satisfy the user name rules, so it cannot be used as a directory name"
+    }
+    return xdgAppDir(envValue, home, ".local/state")
         .resolve("webview")
-        .resolve(UserLogging.logNameFor(userName))
+        .resolve(userName)
+}
 
 private val OWNER_ONLY_PERMISSIONS = PosixFilePermissions.fromString("rwx------")
 
@@ -169,11 +173,12 @@ object AppPaths {
     /**
      * The directory for the HMRC sign-in WebView's local storage for the
      * LibreMTD user called [userName]
-     * ($XDG_STATE_HOME/<APP_NAME>/webview/<user name, as in log file names>),
+     * ($XDG_STATE_HOME/<APP_NAME>/webview/<user name>),
      * created if necessary and restricted to its owner, as is the webview
      * directory above it. Throws [IOException] if it cannot be created:
      * unlike the other directories this is not needed to start the
-     * application, so the caller decides what to do.
+     * application, so the caller decides what to do. Throws
+     * [IllegalArgumentException] if [userName] breaks [UserNameRules].
      */
     fun webViewDataDir(userName: String): Path {
         val dir = xdgWebViewDir(System.getenv("XDG_STATE_HOME"), home, userName)

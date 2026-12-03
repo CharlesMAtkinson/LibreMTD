@@ -21,6 +21,7 @@ package org.charlesatkinson.libremtd.utils
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -105,17 +106,17 @@ class AppPathsTest {
     @Test
     fun `each user has a different WebView directory beside the others`() {
         val alice = xdgWebViewDir(null, "/home/jo", "alice")
-        val bob   = xdgWebViewDir(null, "/home/jo", "bob")
+        val bobby = xdgWebViewDir(null, "/home/jo", "bobby")
 
-        assertNotEquals(alice, bob)
-        assertEquals(alice.parent, bob.parent)
+        assertNotEquals(alice, bobby)
+        assertEquals(alice.parent, bobby.parent)
     }
 
     @Test
-    fun `the WebView directory name is the same as the user's log file name`() {
-        for (name in listOf("alice", "bob smith", "a.b_c-d9", "app", "App", "..", "../etc/passwd")) {
+    fun `the WebView directory name is the user name unchanged`() {
+        for (name in listOf("alice", "Jo Bloggs", "a.b_c-d9", "a!b#c@d", "Appl")) {
             assertEquals(
-                UserLogging.logNameFor(name),
+                name,
                 xdgWebViewDir(null, "/home/jo", name).fileName.toString(),
                 "user name: \"$name\"",
             )
@@ -123,37 +124,35 @@ class AppPathsTest {
     }
 
     @Test
-    fun `characters which are not safe in a directory name become underscores`() {
-        assertEquals(
-            Paths.get("/home/jo/.local/state/LibreMTD/webview/my_name"),
-            xdgWebViewDir(null, "/home/jo", "my name"),
-        )
+    fun `the WebView directory name is the same as the user's log file name`() {
+        try {
+            for (name in listOf("alice", "Jo Bloggs", "a.b_c-d9")) {
+                UserLogging.setCurrentUser(name)
+                assertEquals(
+                    UserLogging.currentLogNameOrNull(),
+                    xdgWebViewDir(null, "/home/jo", name).fileName.toString(),
+                    "user name: \"$name\"",
+                )
+            }
+        } finally {
+            UserLogging.clearCurrentUser()
+        }
     }
 
     @Test
-    fun `a path traversal attempt cannot escape the webview directory`() {
+    fun `a name which breaks the user name rules is refused, so it cannot escape the webview directory`() {
+        for (name in listOf("../etc/passwd", "..", "   ", "", "ab/cd", "app", "bob", "ab\\cd", "ab\u0000cd")) {
+            assertThrows(IllegalArgumentException::class.java, {
+                xdgWebViewDir(null, "/home/jo", name)
+            }, "user name: \"$name\"")
+        }
+    }
+
+    @Test
+    fun `the WebView directory is directly under the webview directory`() {
         val webView = xdgAppDir(null, "/home/jo", ".local/state").resolve("webview")
 
-        val dir = xdgWebViewDir(null, "/home/jo", "../etc/passwd")
-
-        assertEquals(webView.resolve("_etc_passwd"), dir)
-        assertEquals(webView, dir.parent)
-    }
-
-    @Test
-    fun `a name with nothing usable gets a safe directory name`() {
-        assertEquals("user", xdgWebViewDir(null, "/home/jo", "..").fileName.toString())
-        assertEquals("user", xdgWebViewDir(null, "/home/jo", "   ").fileName.toString())
-    }
-
-    @Test
-    fun `passing an already reduced log name gives the same directory`() {
-        val name = "bob smith"
-
-        assertEquals(
-            xdgWebViewDir(null, "/home/jo", name),
-            xdgWebViewDir(null, "/home/jo", UserLogging.logNameFor(name)),
-        )
+        assertEquals(webView, xdgWebViewDir(null, "/home/jo", "Jo Bloggs").parent)
     }
 
     @Test
@@ -215,13 +214,13 @@ class AppPathsTest {
     @Test
     fun `a per-user WebView directory path can be created and is private`(@TempDir tempDir: Path) {
         assumePosix()
-        val dir = xdgWebViewDir(tempDir.toString(), "/unused", "bob")
+        val dir = xdgWebViewDir(tempDir.toString(), "/unused", "bobby")
 
         createPrivateDir(dir.parent)
         createPrivateDir(dir)
 
         assertEquals(ownerOnly, Files.getPosixFilePermissions(dir.parent))
         assertEquals(ownerOnly, Files.getPosixFilePermissions(dir))
-        assertEquals("bob", dir.fileName.toString())
+        assertEquals("bobby", dir.fileName.toString())
     }
 }

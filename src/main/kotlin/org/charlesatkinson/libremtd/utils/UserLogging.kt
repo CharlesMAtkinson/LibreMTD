@@ -28,6 +28,12 @@ import ch.qos.logback.core.spi.ContextAwareBase
  * user is logged in, app.log before login and after logout. Two LibreMTD
  * windows (necessarily for different users) therefore never share a log file.
  *
+ * The user name is used unchanged as the log file name. That is safe only
+ * because [UserNameRules] allows nothing which is special in a Linux file
+ * name or in the Logback file path, so [setCurrentUser] refuses any name
+ * which breaks those rules. The rules' minimum length also means that no
+ * user can be called "app", the pre-login log name.
+ *
  * Process-wide rather than MDC, because MDC is per thread and LibreMTD logs
  * from the JavaFX thread and from coroutine worker threads alike. That is
  * correct here because a process has only one logged-in user at a time.
@@ -36,40 +42,21 @@ object UserLogging {
     /** The log file name (without ".log") used when no user is logged in. */
     const val DEFAULT_LOG_NAME = "app"
 
-    private const val MAX_LENGTH = 64
-
     @Volatile
     private var currentLogName: String? = null
 
     /**
-     * The log file name (without ".log") for [username]. A user name can
-     * contain anything, so every character other than ASCII letters, digits,
-     * full stops, hyphens and underscores becomes an underscore, and leading
-     * full stops are dropped. A user name can therefore never be a path or a
-     * hidden file. Two different user names can map to the same log file
-     * name; the only effect is that their lines share a file.
+     * Makes [username] the log file name from now on.
      *
-     * "app" is reserved for the pre-login log, so a user called "app" gets
-     * "app_".
+     * @throws IllegalArgumentException if [username] breaks [UserNameRules].
+     *         The login screen checks this first, so this is a last line of
+     *         defence against a user name becoming a path.
      */
-    fun logNameFor(username: String): String {
-        val cleaned = username.trim()
-            .map { c ->
-                if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '.' || c == '_' || c == '-') c else '_'
-            }
-            .joinToString("")
-            .trimStart('.')
-            .take(MAX_LENGTH)
-
-        return when {
-            cleaned.isEmpty()                                -> "user"
-            cleaned.equals(DEFAULT_LOG_NAME, ignoreCase = true) -> "${DEFAULT_LOG_NAME}_"
-            else                                             -> cleaned
-        }
-    }
-
     fun setCurrentUser(username: String) {
-        currentLogName = logNameFor(username)
+        require(UserNameRules.validate(username) == null) {
+            "The user name does not satisfy the user name rules, so it cannot be used as a log file name"
+        }
+        currentLogName = username
     }
 
     fun clearCurrentUser() {

@@ -21,6 +21,7 @@ import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.charlesatkinson.libremtd.security.PasswordManager
+import org.charlesatkinson.libremtd.utils.UserNameRules
 import java.time.LocalDateTime
 
 data class User(
@@ -35,10 +36,15 @@ object UserRepository {
 
     /**
      * Creates a user, or returns null if [username] is already taken.
-     * The password must be at least eight characters (see
-     * [PasswordManager.hashPassword]).
+     *
+     * @throws IllegalArgumentException if [username] breaks [UserNameRules]
+     *         (the registration dialog already checks this, so it is a
+     *         safety net) or if the password is too short (see
+     *         [PasswordManager.hashPassword]).
      */
     fun createUser(username: String, password: String): User? {
+        UserNameRules.validate(username)?.let { throw IllegalArgumentException(it) }
+
         return transaction {
             val taken = Users.selectAll()
                 .where { Users.username eq username }

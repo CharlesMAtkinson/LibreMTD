@@ -24,17 +24,23 @@ private val logger = KotlinLogging.logger {}
 
 object PasswordManager {
     private const val BCRYPT_ROUNDS = 12
-    
+
     fun hashPassword(password: String): String {
         require(password.length >= 8) { "Password must be at least 8 characters" }
         return BCrypt.hashpw(password, BCrypt.gensalt(BCRYPT_ROUNDS))
     }
-    
+
+    /**
+     * True if [password] matches [hash]. A wrong password simply returns
+     * false. The only time BCrypt throws is when [hash] is not a valid
+     * BCrypt hash (a damaged or hand-edited database row), which is logged
+     * and also returns false.
+     */
     fun verifyPassword(password: String, hash: String): Boolean {
         return try {
             BCrypt.checkpw(password, hash)
         } catch (e: Exception) {
-            logger.error(e) { "Error verifying password" }
+            logger.error(e) { "Could not verify password: the stored hash is not a valid BCrypt hash" }
             false
         }
     }

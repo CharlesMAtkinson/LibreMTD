@@ -38,11 +38,16 @@ private val LOG_FILE_PERMISSIONS = PosixFilePermissions.fromString("rw-------")
 /**
  * Every file in the log directory which LibreMTD's logging can create:
  * app.log, <user name>.log and their daily rolled-over files such as
- * app-2026-01-08.log and alice-2026-01-08.log. User names are reduced to
- * letters, digits, full stops, hyphens and underscores in log file names
- * (see UserLogging.logNameFor), so this pattern covers them all.
+ * app-2026-01-08.log and alice-2026-01-08.log.
+ *
+ * A user name is used unchanged as the log file name (see [UserLogging]),
+ * and [UserNameRules] allows spaces and most punctuation, so the pattern
+ * cannot list the characters a name may contain. Instead it accepts any
+ * file name ending in ".log". That is safe because the log directory is
+ * LibreMTD's own, owner-only directory (see AppPaths.logDir), so every log
+ * file in it should be private.
  */
-private val LOG_FILE_NAME_PATTERN = Regex("""[A-Za-z0-9._-]+\.log""")
+private val LOG_FILE_NAME_PATTERN = Regex(""".+\.log""")
 
 /**
  * Scans [logDir] for files matching the log naming pattern

@@ -23,6 +23,8 @@ import ch.qos.logback.classic.spi.LoggingEvent
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -33,47 +35,55 @@ class UserLoggingTest {
         UserLogging.clearCurrentUser()
     }
 
-    // ── logNameFor ────────────────────────────────────────────────────────
+    // ── setCurrentUser ────────────────────────────────────────────────────
 
     @Test
-    fun `a plain user name is used unchanged`() {
-        assertEquals("alice", UserLogging.logNameFor("alice"))
-        assertEquals("a.b_c-d9", UserLogging.logNameFor("a.b_c-d9"))
+    fun `no log name is current until a user is set`() {
+        assertNull(UserLogging.currentLogNameOrNull())
     }
 
     @Test
-    fun `characters which are not safe in a file name become underscores`() {
-        assertEquals("my_name", UserLogging.logNameFor("my name"))
-        assertEquals("_lodie", UserLogging.logNameFor("Élodie".drop(0).replaceFirst("É", "É")).take(6))
+    fun `a user name is used unchanged as the log name`() {
+        UserLogging.setCurrentUser("alice")
+        assertEquals("alice", UserLogging.currentLogNameOrNull())
+
+        UserLogging.setCurrentUser("Jo Bloggs")
+        assertEquals("Jo Bloggs", UserLogging.currentLogNameOrNull())
+
+        UserLogging.setCurrentUser("a.b_c-d9!#@")
+        assertEquals("a.b_c-d9!#@", UserLogging.currentLogNameOrNull())
     }
 
     @Test
-    fun `a path traversal attempt cannot escape the log directory`() {
-        val name = UserLogging.logNameFor("../etc/passwd")
-
-        assertFalse(name.contains("/"))
-        assertFalse(name.startsWith("."))
-        assertEquals("_etc_passwd", name)
+    fun `every name the user name rules accept is used unchanged`() {
+        for (c in ' '..'~') {
+            val name = "ab${c}cd"
+            if (UserNameRules.validate(name) == null) {
+                UserLogging.setCurrentUser(name)
+                assertEquals(name, UserLogging.currentLogNameOrNull(), "Character '$c'")
+            }
+        }
     }
 
     @Test
-    fun `a name with nothing usable falls back to user`() {
-        assertEquals("user", UserLogging.logNameFor(".."))
-        assertEquals("user", UserLogging.logNameFor("   "))
+    fun `a name which breaks the user name rules is refused and changes nothing`() {
+        UserLogging.setCurrentUser("alice")
+
+        listOf("../etc/passwd", "ab/cd", "app", "", "   ", "..", "Zoë1", "ab\u0000cd").forEach { bad ->
+            assertThrows(IllegalArgumentException::class.java, { UserLogging.setCurrentUser(bad) }, "Name \"$bad\"")
+            assertEquals("alice", UserLogging.currentLogNameOrNull())
+        }
     }
 
     @Test
-    fun `the name of the pre-login log file is reserved`() {
-        assertEquals("app_", UserLogging.logNameFor("app"))
-        assertEquals("app_", UserLogging.logNameFor("App"))
+    fun `clearing the user leaves no log name current`() {
+        UserLogging.setCurrentUser("alice")
+        UserLogging.clearCurrentUser()
+
+        assertNull(UserLogging.currentLogNameOrNull())
     }
 
-    @Test
-    fun `a very long name is shortened`() {
-        assertEquals(64, UserLogging.logNameFor("a".repeat(100)).length)
-    }
-
-    // ── current user and the discriminator ────────────────────────────────
+    // ── the discriminator ─────────────────────────────────────────────────
 
     @Test
     fun `with no user the discriminator returns its default value`() {
@@ -84,17 +94,17 @@ class UserLoggingTest {
     }
 
     @Test
-    fun `with a user set the discriminator returns the sanitised user log name`() {
+    fun `with a user set the discriminator returns the user name`() {
         val discriminator = CurrentUserLogDiscriminator()
         UserLogging.setCurrentUser("bob smith")
 
-        assertEquals("bob_smith", discriminator.getDiscriminatingValue(LoggingEvent()))
+        assertEquals("bob smith", discriminator.getDiscriminatingValue(LoggingEvent()))
     }
 
     @Test
     fun `clearing the user returns the discriminator to the default`() {
         val discriminator = CurrentUserLogDiscriminator()
-        UserLogging.setCurrentUser("bob")
+        UserLogging.setCurrentUser("bobby")
         UserLogging.clearCurrentUser()
 
         assertEquals("app", discriminator.getDiscriminatingValue(LoggingEvent()))
