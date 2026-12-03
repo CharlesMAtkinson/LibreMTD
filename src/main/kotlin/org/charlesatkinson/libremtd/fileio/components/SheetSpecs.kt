@@ -25,14 +25,14 @@ import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
 import org.charlesatkinson.libremtd.database.PropertyType
-import org.charlesatkinson.libremtd.ui.DividendCategory
-import org.charlesatkinson.libremtd.ui.DividendForeignCategory
-import org.charlesatkinson.libremtd.ui.DividendScalarCategory
-import org.charlesatkinson.libremtd.ui.ExpenseCategory
-import org.charlesatkinson.libremtd.ui.ForeignExpenseCategory
-import org.charlesatkinson.libremtd.ui.ForeignIncomeCategory
-import org.charlesatkinson.libremtd.ui.IncomeCategory
-import org.charlesatkinson.libremtd.ui.SavingsCategory
+import org.charlesatkinson.libremtd.ui.components.DividendCategory
+import org.charlesatkinson.libremtd.ui.components.DividendForeignCategory
+import org.charlesatkinson.libremtd.ui.components.DividendScalarCategory
+import org.charlesatkinson.libremtd.ui.components.ExpenseCategory
+import org.charlesatkinson.libremtd.ui.components.ForeignExpenseCategory
+import org.charlesatkinson.libremtd.ui.components.ForeignIncomeCategory
+import org.charlesatkinson.libremtd.ui.components.IncomeCategory
+import org.charlesatkinson.libremtd.ui.components.SavingsCategory
 
 // ---------------------------------------------------------------------------
 // Sheets

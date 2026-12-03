@@ -40,6 +40,7 @@ import org.charlesatkinson.libremtd.database.components.FinalDeclarationLockedEx
 import org.charlesatkinson.libremtd.database.taxYearForDate
 import org.charlesatkinson.libremtd.ui.components.Dialogs
 import org.charlesatkinson.libremtd.ui.components.FinalDeclarationLock
+import org.charlesatkinson.libremtd.ui.components.ForeignExpenseCategory
 import org.charlesatkinson.libremtd.ui.components.PropertySelector
 import org.charlesatkinson.libremtd.ui.components.TaxYearSelector
 import org.charlesatkinson.libremtd.ui.components.hintLabel

@@ -15,7 +15,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-package org.charlesatkinson.libremtd.ui
+package org.charlesatkinson.libremtd.ui.components
 
 /**
  * One HMRC quarterly obligation.

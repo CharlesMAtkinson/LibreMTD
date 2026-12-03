@@ -19,8 +19,8 @@ package org.charlesatkinson.libremtd.network
 
 import kotlinx.serialization.Serializable
 import mu.KotlinLogging
-import org.charlesatkinson.libremtd.ui.Obligation
-import org.charlesatkinson.libremtd.ui.ObligationStatus
+import org.charlesatkinson.libremtd.ui.components.Obligation
+import org.charlesatkinson.libremtd.ui.components.ObligationStatus
 import org.charlesatkinson.libremtd.utils.ApiResult
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
