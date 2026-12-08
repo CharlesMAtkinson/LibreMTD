@@ -24,10 +24,10 @@ import org.charlesatkinson.libremtd.fileio.components.IncomeDividendSheetSpec
 import org.charlesatkinson.libremtd.fileio.components.IncomePropertyForeignSheetSpec
 import org.charlesatkinson.libremtd.fileio.components.IncomePropertyUkSheetSpec
 import org.charlesatkinson.libremtd.fileio.components.SheetSpec
-import org.charlesatkinson.libremtd.ui.DividendCategory
-import org.charlesatkinson.libremtd.ui.DividendScalarCategory
-import org.charlesatkinson.libremtd.ui.ForeignIncomeCategory
-import org.charlesatkinson.libremtd.ui.IncomeCategory
+import org.charlesatkinson.libremtd.ui.components.DividendCategory
+import org.charlesatkinson.libremtd.ui.components.DividendScalarCategory
+import org.charlesatkinson.libremtd.ui.components.ForeignIncomeCategory
+import org.charlesatkinson.libremtd.ui.components.IncomeCategory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull

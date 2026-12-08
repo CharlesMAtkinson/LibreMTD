@@ -21,7 +21,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.charlesatkinson.libremtd.database.PropertyType
 import org.charlesatkinson.libremtd.fileio.components.IncomePropertyUkSheetSpec
 import org.charlesatkinson.libremtd.fileio.components.SheetSpec
-import org.charlesatkinson.libremtd.ui.IncomeCategory
+import org.charlesatkinson.libremtd.ui.components.IncomeCategory
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

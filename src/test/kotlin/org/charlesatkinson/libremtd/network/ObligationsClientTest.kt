@@ -19,7 +19,7 @@
 
 package org.charlesatkinson.libremtd.network
 
-import org.charlesatkinson.libremtd.ui.ObligationStatus
+import org.charlesatkinson.libremtd.ui.components.ObligationStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test

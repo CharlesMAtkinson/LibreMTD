@@ -42,11 +42,11 @@ import org.charlesatkinson.libremtd.fileio.components.ColumnType
 import org.charlesatkinson.libremtd.fileio.components.ExportTable
 import org.charlesatkinson.libremtd.fileio.components.IncomeDividendSheetSpec
 import org.charlesatkinson.libremtd.fileio.components.sheetSpecFor
-import org.charlesatkinson.libremtd.ui.DividendCategory
-import org.charlesatkinson.libremtd.ui.DividendScalarCategory
-import org.charlesatkinson.libremtd.ui.ForeignIncomeCategory
-import org.charlesatkinson.libremtd.ui.IncomeCategory
-import org.charlesatkinson.libremtd.ui.SavingsCategory
+import org.charlesatkinson.libremtd.ui.components.DividendCategory
+import org.charlesatkinson.libremtd.ui.components.DividendScalarCategory
+import org.charlesatkinson.libremtd.ui.components.ForeignIncomeCategory
+import org.charlesatkinson.libremtd.ui.components.IncomeCategory
+import org.charlesatkinson.libremtd.ui.components.SavingsCategory
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction

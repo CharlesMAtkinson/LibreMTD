@@ -31,9 +31,9 @@ import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.charlesatkinson.libremtd.fileio.components.ExportTable
-import org.charlesatkinson.libremtd.ui.DividendCategory
-import org.charlesatkinson.libremtd.ui.DividendForeignCategory
-import org.charlesatkinson.libremtd.ui.DividendScalarCategory
+import org.charlesatkinson.libremtd.ui.components.DividendCategory
+import org.charlesatkinson.libremtd.ui.components.DividendForeignCategory
+import org.charlesatkinson.libremtd.ui.components.DividendScalarCategory
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction

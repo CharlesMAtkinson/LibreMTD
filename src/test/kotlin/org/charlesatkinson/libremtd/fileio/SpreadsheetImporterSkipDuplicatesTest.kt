@@ -27,7 +27,7 @@ import org.charlesatkinson.libremtd.database.tables.Properties
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.charlesatkinson.libremtd.fileio.components.ExportTable
-import org.charlesatkinson.libremtd.ui.SavingsCategory
+import org.charlesatkinson.libremtd.ui.components.SavingsCategory
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.transactions.transaction

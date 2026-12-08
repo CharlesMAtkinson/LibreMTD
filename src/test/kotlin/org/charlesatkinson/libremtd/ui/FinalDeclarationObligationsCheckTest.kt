@@ -19,7 +19,8 @@
 
 package org.charlesatkinson.libremtd.ui
 
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.charlesatkinson.libremtd.ui.components.Obligation
+import org.charlesatkinson.libremtd.ui.components.ObligationStatus
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -32,13 +33,13 @@ import org.junit.jupiter.api.Test
 class FinalDeclarationObligationsCheckTest {
 
     private fun obligation(key: String, status: ObligationStatus) = Obligation(
-        periodKey    = key,
+        periodKey = key,
         displayLabel = "2026-27  $key",
-        taxYear      = "2026-27",
-        start        = "2026-04-06",
-        end          = "2026-07-05",
-        due          = "2026-08-07",
-        status       = status,
+        taxYear = "2026-27",
+        start = "2026-04-06",
+        end = "2026-07-05",
+        due = "2026-08-07",
+        status = status,
     )
 
     private fun allFulfilled() = listOf("#001", "#002", "#003", "#004").map { obligation(it, ObligationStatus.Fulfilled) }
