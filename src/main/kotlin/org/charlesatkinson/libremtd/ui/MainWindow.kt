@@ -37,6 +37,9 @@ import org.charlesatkinson.libremtd.security.FraudPreventionHeaders
 import org.charlesatkinson.libremtd.security.OAuth2Handler
 import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.ui.components.CloseGuard
+import org.charlesatkinson.libremtd.ui.components.Dialogs
+import org.charlesatkinson.libremtd.ui.components.GuardedAction
 import org.charlesatkinson.libremtd.ui.components.RefreshableRoot
 import org.charlesatkinson.libremtd.ui.components.ThemeManager
 import org.charlesatkinson.libremtd.ui.components.UiPreferences
@@ -187,6 +190,9 @@ internal fun <D> resolvePane(
  *                 Log out, after this window has cleared its own state
  *                 (tokens, API client, pane cache). The caller (LoginScreen)
  *                 puts the login screen back and releases the instance lock.
+ *                 If HMRC work is in progress, the user is first asked
+ *                 whether to wait (see CloseGuard), so this may be called
+ *                 later than the menu choice, or not at all.
  */
 class MainWindow(
     private val scope:              CoroutineScope,
@@ -220,6 +226,22 @@ class MainWindow(
     // Destinations in UNCACHED_DESTINATIONS are excluded and rebuilt every time.
     private val paneCache = mutableMapOf<NavDestination, javafx.scene.Node>()
 
+    // True once the user has logged out. A background sweep which is still
+    // running then stops, and never reports to whoever logs in next.
+    private var loggedOut = false
+
+    // Asks HMRC about final declarations which LibreMTD has no record of,
+    // after a connection to HMRC is made or restored. See FinalDeclarationSweep.
+    private val declarationSweep = FinalDeclarationSweep(
+        scope              = scope,
+        userId             = user.id,
+        settingsRepository = settingsRepository,
+        getApiClient       = { ensureApiClient() },
+        getContext         = { currentClientContext() },
+        shouldContinue     = { !loggedOut },
+        onFound            = { findings -> declarationsFound(findings) },
+    )
+
     private suspend fun ensureApiClient(): HmrcApiClient? {
         apiClient?.let { return it }
 
@@ -247,6 +269,12 @@ class MainWindow(
 
     init {
         buildUI()
+
+        // A login which restored valid tokens is already connected to HMRC,
+        // so ConnectPane will not report a connection for it.
+        if (initialMtdStatus == MtdConnectionStatus.Connected) {
+            declarationSweep.start()
+        }
     }
 
     private fun buildUI() {
@@ -516,7 +544,9 @@ class MainWindow(
      * refresh() on every cached pane that needs to reload data not known
      * at construction time — periods and obligations, chiefly — regardless
      * of which pane it is, by looking for the shared RefreshableRoot
-     * wrapper rather than checking each destination by name.
+     * wrapper rather than checking each destination by name. It also starts
+     * a sweep for final declarations which HMRC has and LibreMTD has no
+     * record of.
      *
      * This complements — rather than duplicates — the refresh that
      * [resolvePane] now performs on every revisit to an already-cached
@@ -529,6 +559,28 @@ class MainWindow(
      */
     private fun notifyConnected() {
         paneCache.values.filterIsInstance<RefreshableRoot>().forEach { it.refresh() }
+        declarationSweep.start()
+    }
+
+    /**
+     * Called on the JavaFX thread when the sweep has found and recorded
+     * final declarations. Each of those years is now locked, so the panes
+     * which show whether a year is locked are discarded, and rebuilt at once
+     * if one of them is on view (a half-typed form on it is lost, which is
+     * right: that year can no longer be changed). Then the user is told, in
+     * one pop-up.
+     */
+    private fun declarationsFound(findings: List<SweepFinding>) {
+        if (loggedOut) return
+
+        val stale = ENTRY_DESTINATIONS + NavDestination.Submissions
+        discardCachedPanes(paneCache, stale)
+        if (currentNav in stale) navigateTo(currentNav)
+
+        setStatus("Final declaration found at HMRC for ${findings.joinToString { it.taxYear }}")
+        sweepFoundMessage(findings)?.let { message ->
+            Dialogs.showInfo(message, title = "Final declaration found at HMRC")
+        }
     }
 
     fun setStatus(message: String) {
@@ -554,10 +606,21 @@ class MainWindow(
     }
 
     /**
+     * The File > Log out menu choice. If HMRC work is in progress, a
+     * dialogue is shown instead (see CloseGuard): the log out happens only if
+     * the user chooses "Log out anyway". Otherwise it happens straight away.
+     */
+    private fun handleLogOut() {
+        val clear = CloseGuard.check(stage, GuardedAction.LogOut) { performLogOut() }
+        if (clear) performLogOut()
+    }
+
+    /**
      * Clears everything this window holds for the user, then hands over to
      * [onLogOut], which replaces this window with the login screen.
      */
-    private fun handleLogOut() {
+    private fun performLogOut() {
+        loggedOut = true
         TokenStore.clearMemory()
         apiClient = null
         paneCache.clear()

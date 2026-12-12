@@ -25,6 +25,7 @@ import kotlinx.coroutines.javafx.JavaFx
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mu.KotlinLogging
+import org.charlesatkinson.libremtd.database.FinalDeclarationState
 import org.charlesatkinson.libremtd.database.SettingsRepository
 import org.charlesatkinson.libremtd.database.SubmissionRepository
 import org.charlesatkinson.libremtd.network.ClientContext
@@ -51,7 +52,9 @@ class SubmissionsPane(
 
     // The two submit sections, kept so they can be hidden. They are of no
     // use while a final declaration is in progress, nor once the year has
-    // been finally declared (it is then locked). Rebuilt by refreshSections().
+    // been finally declared (it is then locked), nor while a declaration
+    // which may have been sent is unconfirmed (another must not be sent
+    // until that is settled). Rebuilt by refreshSections().
     private lateinit var ukSubmitNode:      VBox
     private lateinit var foreignSubmitNode: VBox
 
@@ -87,6 +90,11 @@ class SubmissionsPane(
                 declarationInProgress = inProgress
                 updateSubmitSectionsVisibility()
             }
+        },
+        // The section has recorded or cleared something which decides
+        // whether the year is locked or unconfirmed.
+        onDeclarationStateChange = { taxYear ->
+            if (taxYear == selectedYear) updateSubmitSectionsVisibility()
         },
     )
 
@@ -150,12 +158,13 @@ class SubmissionsPane(
     }
 
     /**
-     * Hides the submit sections while a final declaration is in progress, and
-     * for any year which has been finally declared. Otherwise shows them.
+     * Hides the submit sections while a final declaration is in progress, for
+     * any year which has been finally declared, and for any year whose
+     * declaration is unconfirmed. Otherwise shows them.
      *
      * While a declaration is in progress they are hidden at once. Otherwise
-     * the database is asked, on a background thread, whether the year is
-     * finally declared. A result is dropped if, by the time it arrives, a
+     * the database is asked, on a background thread, what it knows about the
+     * final declaration. A result is dropped if, by the time it arrives, a
      * declaration has started or another tax year has been selected: a
      * stale answer must not show sections which should be hidden.
      */
@@ -167,10 +176,10 @@ class SubmissionsPane(
 
         val year = selectedYear
         scope.launch(Dispatchers.IO) {
-            val locked = SubmissionRepository.isFinalDeclared(userId, year)
+            val hide = SubmissionRepository.finalDeclarationState(userId, year) != FinalDeclarationState.NotDeclared
             withContext(Dispatchers.JavaFx) {
                 if (year == selectedYear && !declarationInProgress) {
-                    setSubmitSectionsVisible(!locked)
+                    setSubmitSectionsVisible(!hide)
                 }
             }
         }
@@ -191,7 +200,8 @@ class SubmissionsPane(
         )
 
         // The new sections start visible. Hide them again at once if the
-        // year has already been finally declared.
+        // year has already been finally declared, or its declaration is
+        // unconfirmed.
         updateSubmitSectionsVisibility()
     }
 }

@@ -127,6 +127,30 @@ data class TaxCalculationSummary(
 internal fun finalDeclarationPath(nino: String, taxYear: String, calculationId: String): String =
     "/individuals/calculations/$nino/self-assessment/$taxYear/$calculationId/final-declaration"
 
+/**
+ * What HMRC's reply to the final declaration means: success for 204, and
+ * otherwise a failure whose [ApiResult.Failure.outcomeUnknown] says whether
+ * HMRC may nevertheless have processed the declaration.
+ *
+ * Every 5xx counts as unknown, not only 504: a server error does not say how
+ * far HMRC got, and wrongly treating an accepted declaration as definitely
+ * refused would leave the year unlocked. A 4xx is a definite refusal.
+ *
+ * A top-level function so it can be unit tested.
+ */
+internal fun finalDeclarationResultFor(statusCode: Int, body: String): ApiResult<Unit> {
+    if (statusCode == 204) return ApiResult.Success(Unit)
+
+    val unknown = statusCode in 500..599
+    val message = buildString {
+        append("HMRC returned HTTP $statusCode submitting final declaration")
+        val trimmed = body.trim()
+        if (trimmed.isNotEmpty()) append(":\n$trimmed")
+        if (unknown) append("\n\nLibreMTD cannot tell whether HMRC processed the declaration.")
+    }
+    return ApiResult.Failure(message, outcomeUnknown = unknown)
+}
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
@@ -292,6 +316,14 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
      *
      * → 204 No Content on success (no response body)
      *
+     * The result separates what the caller must treat differently:
+     *
+     *  - Success: HMRC accepted the declaration.
+     *  - Failure with outcomeUnknown = false: HMRC cannot have the declaration.
+     *    Either it was never sent, or HMRC refused it (a 4xx).
+     *  - Failure with outcomeUnknown = true: HMRC may have the declaration. It
+     *    was sent and no reply came, or HMRC answered with a 5xx.
+     *
      * This method does not record the submission in the database: the caller
      * does that after a success.
      *
@@ -314,7 +346,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
 
         logger.info { "Submitting final declaration: POST $path" }
 
-        val response = apiClient.post(
+        val outcome = apiClient.postForOutcome(
             path = path,
             body = "{}",
             context = context,
@@ -322,26 +354,29 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
             extraHeaders = extraHeaders,
         )
 
-        if (response == null) {
-            val msg = "Network error submitting final declaration — check internet connection."
-            logger.error { msg }
-            return ApiResult.Failure(msg)
-        }
-
-        return when (response.statusCode()) {
-            204 -> {
-                logger.info { "Final declaration accepted for taxYear=$taxYear calculationId=$calculationId" }
-                ApiResult.Success(Unit)
+        return when (outcome) {
+            is HmrcPostResult.NotSent -> {
+                val msg = "LibreMTD could not send the final declaration, so nothing has reached HMRC: ${outcome.reason}"
+                logger.error { msg }
+                ApiResult.Failure(msg, outcome.cause)
             }
 
-            else -> {
-                val msg = buildString {
-                    append("HMRC returned HTTP ${response.statusCode()} submitting final declaration")
-                    val body = response.body().trim()
-                    if (body.isNotEmpty()) append(":\n$body")
-                }
+            is HmrcPostResult.Unknown -> {
+                val msg = "LibreMTD sent the final declaration but received no reply from HMRC " +
+                        "(${outcome.cause.message}), so it cannot tell whether HMRC received it."
                 logger.error { msg }
-                ApiResult.Failure(msg)
+                ApiResult.Failure(msg, outcome.cause, outcomeUnknown = true)
+            }
+
+            is HmrcPostResult.Responded -> {
+                val result = finalDeclarationResultFor(outcome.response.statusCode(), outcome.response.body())
+                when (result) {
+                    is ApiResult.Success ->
+                        logger.info { "Final declaration accepted for taxYear=$taxYear calculationId=$calculationId" }
+                    is ApiResult.Failure ->
+                        logger.error { result.message }
+                }
+                result
             }
         }
     }

@@ -31,5 +31,18 @@ package org.charlesatkinson.libremtd.utils
  */
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
-    data class Failure(val message: String, val cause: Throwable? = null) : ApiResult<Nothing>()
+
+    /**
+     * @param outcomeUnknown True if the request may have reached HMRC and been
+     *                       processed, but LibreMTD cannot tell: it was sent
+     *                       and no reply came, or HMRC replied with a server
+     *                       error (5xx). False if the request was never sent or
+     *                       HMRC refused it. Of interest only for requests
+     *                       which change something at HMRC.
+     */
+    data class Failure(
+        val message: String,
+        val cause: Throwable? = null,
+        val outcomeUnknown: Boolean = false,
+    ) : ApiResult<Nothing>()
 }

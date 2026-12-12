@@ -27,6 +27,7 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.VBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.javafx.JavaFx
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +41,7 @@ import org.charlesatkinson.libremtd.network.*
 import org.charlesatkinson.libremtd.ui.components.*
 import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.utils.PendingHmrcWork
 
 private val logger = KotlinLogging.logger {}
 
@@ -122,6 +124,118 @@ internal fun unrecognisedPropertiesMessage(blocks: List<ForeignBsasPropertyBlock
             "${if (single) "it" else "each"}, so check the figures carefully."
 }
 
+// ── Asking HMRC whether the final declaration has been made ───────────────────
+
+/** Why HMRC's final declaration obligations are being checked. */
+internal enum class CheckPurpose {
+    /** The section was built (or restarted), so nothing is being waited for. */
+    OnBuild,
+
+    /** The user clicked Check with HMRC. */
+    Manual,
+
+    /**
+     * Straight after a declaration whose outcome is uncertain: it was sent
+     * and no reply came, or HMRC accepted it and LibreMTD could not record
+     * that. HMRC may not have finished processing it, so this check never
+     * concludes that nothing was declared.
+     */
+    AfterUncertainOutcome,
+}
+
+/** What to do about the answer of a check. */
+internal sealed class CheckResolution {
+    /** HMRC has the declaration: record it, which locks the year. */
+    object RecordDeclared : CheckResolution()
+
+    /** HMRC has no declaration: delete any pending marker, and offer the button again. */
+    object ClearMarker : CheckResolution()
+
+    /** Still not settled: keep the year unconfirmed, and show [detail]. */
+    data class StayUnconfirmed(val detail: String) : CheckResolution()
+
+    /** Nothing was pending and nothing was found: offer the button as usual. */
+    object GoIdle : CheckResolution()
+}
+
+/** Shown while a declaration which HMRC may still be processing does not yet appear at HMRC. */
+internal fun notYetShownMessage(taxYear: String): String =
+    "HMRC does not show a final declaration for $taxYear yet. HMRC may still be processing it. " +
+            "Wait a few minutes, then click Check with HMRC."
+
+/**
+ * Decides what to do with [check], HMRC's answer about [taxYear].
+ *
+ * [wasUnconfirmed] is true if LibreMTD holds a pending marker for the year.
+ *
+ *  - Declared always means record it.
+ *  - Not declared means clear the marker, except straight after an uncertain
+ *    outcome (see [CheckPurpose.AfterUncertainOutcome]), where it means wait.
+ *  - Could not tell never clears anything and never locks anything. With a
+ *    pending marker the year stays unconfirmed. Without one, LibreMTD carries
+ *    on as if it had not asked.
+ *
+ * Top-level and free of JavaFX so that it can be unit tested.
+ */
+internal fun resolveCheck(
+    purpose:        CheckPurpose,
+    wasUnconfirmed: Boolean,
+    check:          FinalDeclarationCheck,
+    taxYear:        String,
+): CheckResolution = when (check) {
+    is FinalDeclarationCheck.Declared -> CheckResolution.RecordDeclared
+
+    is FinalDeclarationCheck.NotDeclared ->
+        if (purpose == CheckPurpose.AfterUncertainOutcome) CheckResolution.StayUnconfirmed(notYetShownMessage(taxYear))
+        else CheckResolution.ClearMarker
+
+    is FinalDeclarationCheck.CouldNotTell ->
+        if (wasUnconfirmed) CheckResolution.StayUnconfirmed(check.reason)
+        else CheckResolution.GoIdle
+}
+
+/** The text which replaces the Make final declaration button while the year is unconfirmed. */
+internal fun unconfirmedMessage(taxYear: String, detail: String?): String =
+    "A final declaration for $taxYear may have been sent to HMRC, and LibreMTD does not know " +
+            "whether HMRC received it. LibreMTD will not send another until that is settled.\n\n" +
+            (if (detail.isNullOrBlank()) "" else "${detail.trim()}\n\n") +
+            "Click Check with HMRC to ask HMRC again."
+
+private fun receivedSuffix(receivedDate: String?): String =
+    if (receivedDate.isNullOrBlank()) "" else " (received on $receivedDate)"
+
+/**
+ * The pop-up for a final declaration which HMRC has and which LibreMTD has
+ * now recorded. Null if it had already been recorded, so there is nothing to
+ * say.
+ */
+internal fun declaredFoundMessage(
+    taxYear:      String,
+    recording:    FoundOnHmrcRecording,
+    receivedDate: String?,
+): String? = when (recording) {
+    FoundOnHmrcRecording.AlreadyRecorded -> null
+
+    FoundOnHmrcRecording.ConfirmedPending ->
+        "HMRC has received the final declaration for $taxYear${receivedSuffix(receivedDate)}.\n\n" +
+                "LibreMTD had sent it but never learned the outcome, for example because LibreMTD was " +
+                "closed or lost contact with HMRC at that moment. LibreMTD has now recorded it, and " +
+                "$taxYear is locked: its income, expenses and elections can no longer be changed."
+
+    FoundOnHmrcRecording.RecordedNew ->
+        "HMRC shows a final declaration for $taxYear${receivedSuffix(receivedDate)} which LibreMTD " +
+                "has no record of making. It may have been made through HMRC's own service or other " +
+                "software.\n\n" +
+                "LibreMTD has recorded it, and $taxYear is locked: its income, expenses and elections " +
+                "can no longer be changed."
+}
+
+/** The pop-up for a pending marker which HMRC's answer showed to be a declaration that did not go through. */
+internal fun markerClearedMessage(taxYear: String): String =
+    "HMRC has no final declaration for $taxYear, so the one which LibreMTD was about to send did " +
+            "not go through. Nothing has been declared.\n\n" +
+            "You can make the final declaration again."
+
 /**
  * The final declaration, in the order HMRC requires:
  *
@@ -139,14 +253,33 @@ internal fun unrecognisedPropertiesMessage(blocks: List<ForeignBsasPropertyBlock
  * If the tax year has already been finally declared, the section shows a
  * notice instead of the Make final declaration button.
  *
+ * Step 4 is made safe against the application stopping at the wrong moment:
+ * a "pending" row is written before the declaration is sent, and confirmed
+ * once HMRC accepts it (see SubmissionRepository). If LibreMTD never learns
+ * how it ended, the year is "unconfirmed": the section asks HMRC, through
+ * its final declaration obligations, whether it has the declaration. The same
+ * question is asked whenever the section is built, so a declaration made
+ * outside LibreMTD is found and recorded too.
+ *
+ * The two submissions to HMRC (the adjustments, and above all the final
+ * declaration with the local record of it) are registered in
+ * PendingHmrcWork while they run, so that quitting or logging out is held up
+ * until they have finished.
+ *
  * @param onInProgressChange Called on the JavaFX thread with the tax year and
  *                           true when a declaration is started, and with false
  *                           when it returns to the starting state (Cancel, or
- *                           Start again after a failure). The host uses it to
- *                           hide the submit sections, which are no use while a
- *                           declaration is in progress. It is not called with
- *                           false after the declaration is made, nor for a
- *                           year which was already declared.
+ *                           Start again after a failure) or becomes
+ *                           unconfirmed. The host uses it to hide the submit
+ *                           sections, which are no use while a declaration is
+ *                           in progress. It is not called with false after
+ *                           the declaration is made, nor for a year which was
+ *                           already declared.
+ * @param onDeclarationStateChange Called on the JavaFX thread with the tax
+ *                           year after the section has recorded or cleared
+ *                           something in the database which decides whether
+ *                           the year is locked or unconfirmed, so the host can
+ *                           look at the database again.
  */
 class FinalDeclarationSection(
     private val scope:              CoroutineScope,
@@ -157,6 +290,7 @@ class FinalDeclarationSection(
     private val onStatusChange:     (String) -> Unit,
     private val getObligations:     () -> List<Obligation>,
     private val onInProgressChange: (taxYear: String, inProgress: Boolean) -> Unit = { _, _ -> },
+    private val onDeclarationStateChange: (taxYear: String) -> Unit = {},
 ) {
     private val isSandbox: Boolean = Config.hmrcSandbox
 
@@ -186,6 +320,11 @@ class FinalDeclarationSection(
                     are also hidden once a final declaration has been made for the tax year,
                     because the year is then locked.
                     {NL}{NL}
+                    When this section appears, LibreMTD also asks HMRC whether it already has
+                    a final declaration for the year. If one was made outside LibreMTD, or
+                    LibreMTD never learned the outcome of one it sent, LibreMTD records it and
+                    locks the year.
+                    {NL}{NL}
                     The deadline for final declaration is 31 January following the end of the
                     tax year.
                 """
@@ -207,11 +346,37 @@ class FinalDeclarationSection(
         val calculationId: String,
     )
 
+    /**
+     * What submitting the final declaration came to, worked out while the
+     * work is registered in PendingHmrcWork and shown to the user afterwards,
+     * so that nothing in the registered work waits for the JavaFX thread.
+     */
+    private sealed class DeclarationOutcome {
+        /** The marker could not be written, so the declaration was NOT sent. */
+        data class MarkerNotWritten(val error: String?) : DeclarationOutcome()
+        /** HMRC refused the declaration, or it never left LibreMTD. HMRC does not have it. */
+        data class Rejected(val message: String) : DeclarationOutcome()
+        /** The declaration was sent and LibreMTD cannot tell whether HMRC has it. */
+        data class OutcomeUnknown(val message: String) : DeclarationOutcome()
+        /** HMRC accepted it and LibreMTD recorded that, which locks the year. */
+        object Recorded : DeclarationOutcome()
+        /** HMRC accepted it but LibreMTD could not record that. */
+        data class NotRecorded(val error: String?) : DeclarationOutcome()
+    }
+
     private sealed class FinalDeclState {
-        /** Asking the database whether the year is already declared. Shown briefly when the section is built. */
-        object Checking : FinalDeclState()
+        /** Asking the database, and then HMRC, whether the year is already declared. Shown briefly when the section is built. */
+        data class Checking(
+            val text: String = "Checking whether a final declaration has been made…",
+        ) : FinalDeclState()
         /** The year was already finally declared: nothing can be done here. */
         object AlreadyDeclared : FinalDeclState()
+        /**
+         * A declaration may have been sent and LibreMTD does not know whether
+         * HMRC has it. [detail] says why, or is null when the section has only
+         * just found the marker.
+         */
+        data class Unconfirmed(val detail: String?) : FinalDeclState()
         object Idle : FinalDeclState()
         object HintShown : FinalDeclState()
         object AskAdjustments : FinalDeclState()
@@ -233,37 +398,49 @@ class FinalDeclarationSection(
         private val taxYear:     String,
         private val dynamicArea: VBox,
     ) {
-        private var state: FinalDeclState = FinalDeclState.Checking
+        private var state: FinalDeclState = FinalDeclState.Checking()
 
         /**
-         * Shows the "Checking" line, then asks the database whether the year
-         * is already declared, and shows either the notice or the Make final
-         * declaration button. The result is used only if the section is still
-         * in the Checking state, and goes straight into [state] rather than
-         * through [apply], because neither outcome is a declaration being in
-         * progress.
+         * Shows the "Checking" line, then asks the database what it knows
+         * about the final declaration for the year:
+         *
+         *  - declared: shows the notice;
+         *  - unconfirmed (a pending marker): asks HMRC, to settle it;
+         *  - nothing: asks HMRC whether it has a declaration LibreMTD does
+         *    not know about, and then shows the Make final declaration button.
+         *
+         * Also the way back from a failure, so that whatever the failed
+         * attempt left in the database is looked at again.
          */
         fun start() {
-            render()
-            scope.launch(Dispatchers.IO) {
-                val declared = try {
-                    SubmissionRepository.isFinalDeclared(userId, taxYear)
+            apply(FinalDeclState.Checking())
+            scope.launch {
+                val dbState = try {
+                    withContext(Dispatchers.IO) { SubmissionRepository.finalDeclarationState(userId, taxYear) }
                 } catch (e: Exception) {
                     logger.error(e) { "Could not check whether $taxYear has been finally declared" }
-                    false
+                    FinalDeclarationState.NotDeclared
                 }
-                withContext(Dispatchers.JavaFx) {
-                    if (state is FinalDeclState.Checking) {
-                        state = if (declared) FinalDeclState.AlreadyDeclared else FinalDeclState.Idle
-                        render()
-                    }
+
+                when (dbState) {
+                    FinalDeclarationState.Declared ->
+                        withContext(Dispatchers.JavaFx) {
+                            if (state is FinalDeclState.Checking) apply(FinalDeclState.AlreadyDeclared)
+                        }
+                    FinalDeclarationState.Unconfirmed ->
+                        askAndResolve(CheckPurpose.OnBuild, wasUnconfirmed = true, leadIn = null)
+                    FinalDeclarationState.NotDeclared ->
+                        askAndResolve(CheckPurpose.OnBuild, wasUnconfirmed = false, leadIn = null)
                 }
             }
         }
 
         /** A state in which a declaration has been started and is not over. */
         private fun inProgress(s: FinalDeclState): Boolean =
-            s !is FinalDeclState.Idle && s !is FinalDeclState.Checking && s !is FinalDeclState.AlreadyDeclared
+            s !is FinalDeclState.Idle &&
+                    s !is FinalDeclState.Checking &&
+                    s !is FinalDeclState.AlreadyDeclared &&
+                    s !is FinalDeclState.Unconfirmed
 
         private fun apply(next: FinalDeclState) {
             val wasInProgress = inProgress(state)
@@ -278,9 +455,10 @@ class FinalDeclarationSection(
         }
 
         private fun buildFor(state: FinalDeclState): javafx.scene.Node = when (state) {
-            is FinalDeclState.Checking                  -> hintLabel("Checking whether a final declaration has been made…")
+            is FinalDeclState.Checking                  -> hintLabel(state.text)
             is FinalDeclState.AlreadyDeclared           -> wrappingLabel(alreadyDeclaredMessage(taxYear))
                 .apply { styleClass.add("status-success") }
+            is FinalDeclState.Unconfirmed               -> buildUnconfirmed(state)
             is FinalDeclState.Idle                      -> buildIdle()
             is FinalDeclState.HintShown                 -> buildHintShown()
             is FinalDeclState.AskAdjustments            -> buildAskAdjustments()
@@ -295,6 +473,166 @@ class FinalDeclarationSection(
 
         private fun buildBusyLabel(text: String) =
             wrappingLabel(text).apply { styleClass.add("status-warning") }
+
+        // ── Asking HMRC whether it has the declaration ───────────────────────
+
+        /**
+         * Asks HMRC about the final declaration for the year. Never throws:
+         * not being connected, and every failure of the call, are
+         * [FinalDeclarationCheck.CouldNotTell].
+         */
+        private suspend fun askHmrc(): FinalDeclarationCheck {
+            var notConnected: String? = null
+            val connection = requireConnected(userId, settingsRepository, getApiClient) { message ->
+                notConnected = message
+            } ?: return FinalDeclarationCheck.CouldNotTell(
+                notConnected ?: "LibreMTD is not connected to HMRC, so it cannot ask HMRC about the final declaration."
+            )
+            val (settings, client) = connection
+
+            val scenario = if (isSandbox) Config.sandboxFinalDeclObligationsScenario else null
+            return FinalDeclarationObligationsClient(client).check(
+                nino         = settings.nino,
+                taxYear      = taxYear,
+                context      = getContext(),
+                testScenario = scenario,
+            )
+        }
+
+        /** Shows "asking HMRC", then asks and acts on the answer. Call on the JavaFX thread. */
+        private fun beginCheck(purpose: CheckPurpose, wasUnconfirmed: Boolean, leadIn: String?, text: String) {
+            apply(FinalDeclState.Checking(text))
+            scope.launch { askAndResolve(purpose, wasUnconfirmed, leadIn) }
+        }
+
+        /**
+         * Asks HMRC, then acts on the answer (see [resolveCheck]) and shows
+         * the outcome. [leadIn] is put in front of the explanation if the
+         * year stays unconfirmed, so that the reason the check was made is not
+         * lost. The outcome is shown only if the section is still showing the
+         * "Checking" line, which it was when the check began.
+         */
+        private suspend fun askAndResolve(purpose: CheckPurpose, wasUnconfirmed: Boolean, leadIn: String?) {
+            val check      = askHmrc()
+            val resolution = resolveCheck(purpose, wasUnconfirmed, check, taxYear)
+            logger.info { "Final declaration check for $taxYear ($purpose): $check -> $resolution" }
+
+            fun stillUnconfirmed(detail: String) = FinalDeclState.Unconfirmed((leadIn ?: "") + detail)
+
+            when (resolution) {
+                is CheckResolution.RecordDeclared -> {
+                    val receivedDate = (check as? FinalDeclarationCheck.Declared)?.receivedDate
+                    var recording: FoundOnHmrcRecording? = null
+                    var failure: String? = null
+                    try {
+                        recording = withContext(Dispatchers.IO) {
+                            SubmissionRepository.recordDeclarationFoundOnHmrc(userId, taxYear)
+                        }
+                    } catch (e: Exception) {
+                        logger.error(e) { "HMRC has the final declaration for $taxYear but recording that failed" }
+                        failure = e.message ?: e.toString()
+                    }
+
+                    withContext(Dispatchers.JavaFx) {
+                        if (state !is FinalDeclState.Checking) return@withContext
+                        val found = recording
+                        if (found == null) {
+                            apply(stillUnconfirmed(
+                                "HMRC says the final declaration for $taxYear has been made, but LibreMTD " +
+                                        "could not record that in its database: $failure\n\n" +
+                                        "The details are in the log."
+                            ))
+                            onStatusChange("Final declaration found at HMRC, but not recorded locally")
+                        } else {
+                            apply(FinalDeclState.AlreadyDeclared)
+                            onDeclarationStateChange(taxYear)
+                            onStatusChange("Final declaration for $taxYear is recorded as made ✓")
+                            declaredFoundMessage(taxYear, found, receivedDate)?.let { message ->
+                                Platform.runLater {
+                                    Dialogs.showInfo(message, title = "Final declaration found at HMRC")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is CheckResolution.ClearMarker -> {
+                    var cleared = 0
+                    var failure: String? = null
+                    try {
+                        cleared = withContext(Dispatchers.IO) {
+                            SubmissionRepository.clearPendingFinalDeclarations(userId, taxYear)
+                        }
+                    } catch (e: Exception) {
+                        logger.error(e) { "HMRC has no final declaration for $taxYear but clearing the marker failed" }
+                        failure = e.message ?: e.toString()
+                    }
+
+                    withContext(Dispatchers.JavaFx) {
+                        if (state !is FinalDeclState.Checking) return@withContext
+                        if (failure != null) {
+                            apply(stillUnconfirmed(
+                                "HMRC has no final declaration for $taxYear, but LibreMTD could not clear its " +
+                                        "own record that one was being sent: $failure\n\n" +
+                                        "The details are in the log."
+                            ))
+                        } else {
+                            apply(FinalDeclState.Idle)
+                            if (cleared > 0) {
+                                onDeclarationStateChange(taxYear)
+                                onStatusChange("The unconfirmed final declaration for $taxYear did not go through")
+                                Platform.runLater {
+                                    Dialogs.showInfo(markerClearedMessage(taxYear), title = "Final declaration not made")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is CheckResolution.StayUnconfirmed ->
+                    withContext(Dispatchers.JavaFx) {
+                        if (state is FinalDeclState.Checking) {
+                            apply(stillUnconfirmed(resolution.detail))
+                            onStatusChange("Final declaration for $taxYear is unconfirmed")
+                        }
+                    }
+
+                is CheckResolution.GoIdle ->
+                    withContext(Dispatchers.JavaFx) {
+                        if (state is FinalDeclState.Checking) apply(FinalDeclState.Idle)
+                    }
+            }
+        }
+
+        // ── Unconfirmed ───────────────────────────────────────────────────────
+
+        private fun buildUnconfirmed(state: FinalDeclState.Unconfirmed): VBox {
+            val checkBtn = Button("Check with HMRC").apply {
+                styleClass.add("primary-action-button")
+                padding = Insets(8.0, 16.0, 8.0, 16.0)
+                setOnAction {
+                    beginCheck(
+                        purpose        = CheckPurpose.Manual,
+                        wasUnconfirmed = true,
+                        leadIn         = null,
+                        text           = "Asking HMRC whether it has a final declaration for $taxYear…",
+                    )
+                }
+            }
+
+            return VBox(10.0).apply {
+                maxWidth = Double.MAX_VALUE
+                children.addAll(
+                    wrappingLabel(unconfirmedMessage(taxYear, state.detail)).apply {
+                        styleClass.add("status-warning")
+                    },
+                    HBox(8.0).apply {
+                        alignment = Pos.CENTER_LEFT
+                        children.add(checkBtn)
+                    },
+                )
+            }
+        }
 
         // ── Shared widgets ────────────────────────────────────────────────────
 
@@ -816,9 +1154,11 @@ class FinalDeclarationSection(
         // ── Failed ────────────────────────────────────────────────────────────
 
         private fun buildFailed(state: FinalDeclState.Failed): VBox {
+            // Start again looks at the database and HMRC afresh, and does not
+            // just show the button: a failed attempt may have left a marker.
             val retryBtn = Button("Start again").apply {
                 styleClass.add("secondary-action-button")
-                setOnAction { apply(FinalDeclState.Idle) }
+                setOnAction { start() }
             }
             return VBox(8.0).apply {
                 children.addAll(
@@ -866,6 +1206,10 @@ class FinalDeclarationSection(
          * Any failure stops the flow: the final declaration cannot be undone,
          * so a summary which could not be obtained or read must not be
          * skipped unseen. If there is nothing to adjust, a pop-up says so.
+         *
+         * Not registered in PendingHmrcWork: nothing here changes anything
+         * the user would need to keep track of. (HmrcApiClient.post still
+         * registers each trigger while it is in flight.)
          */
         private fun startAdjustments() {
             scope.launch {
@@ -1027,15 +1371,19 @@ class FinalDeclarationSection(
                             "payload=${if (payload is BsasPostPayload.Zero) "zero" else "full"}"
                 }
 
-                val result = withContext(Dispatchers.IO) {
-                    BsasClient(client).submitUkPropertyBsas(
-                        nino          = settings.nino,
-                        calculationId = calculationId,
-                        taxYear       = taxYear,
-                        payload       = payload,
-                        context       = getContext(),
-                        testScenario  = testScenario,
-                    )
+                // Registered while it runs: HMRC holds the adjustments once
+                // it accepts them, and nothing local records that.
+                val result = PendingHmrcWork.shared.track("Adjustments to UK property figures for $taxYear") {
+                    withContext(Dispatchers.IO) {
+                        BsasClient(client).submitUkPropertyBsas(
+                            nino          = settings.nino,
+                            calculationId = calculationId,
+                            taxYear       = taxYear,
+                            payload       = payload,
+                            context       = getContext(),
+                            testScenario  = testScenario,
+                        )
+                    }
                 }
 
                 Platform.runLater {
@@ -1073,15 +1421,17 @@ class FinalDeclarationSection(
                             "properties=${payload.propertyLevelDetail.map { it.propertyId }}"
                 }
 
-                val result = withContext(Dispatchers.IO) {
-                    BsasClient(client).submitForeignPropertyBsas(
-                        nino          = settings.nino,
-                        calculationId = calculationId,
-                        taxYear       = taxYear,
-                        payload       = payload,
-                        context       = getContext(),
-                        testScenario  = testScenario,
-                    )
+                val result = PendingHmrcWork.shared.track("Adjustments to foreign property figures for $taxYear") {
+                    withContext(Dispatchers.IO) {
+                        BsasClient(client).submitForeignPropertyBsas(
+                            nino          = settings.nino,
+                            calculationId = calculationId,
+                            taxYear       = taxYear,
+                            payload       = payload,
+                            context       = getContext(),
+                            testScenario  = testScenario,
+                        )
+                    }
                 }
 
                 Platform.runLater {
@@ -1151,9 +1501,24 @@ class FinalDeclarationSection(
 
         /**
          * Submits the final declaration with [calculationId], which must be
-         * the intent-to-finalise calculation's. The submission is recorded in
-         * the database before the screen says Done, because that record is
-         * what locks the tax year against further changes.
+         * the intent-to-finalise calculation's.
+         *
+         * The steps, as one piece of work registered in PendingHmrcWork and
+         * run NonCancellable (an HTTP call which has been sent cannot be
+         * recalled, and if the application is shutting down its scope is
+         * cancelled, but the local records must still be made):
+         *
+         *  1. Write the pending marker. If that fails, nothing is sent.
+         *  2. Send the declaration.
+         *  3. HMRC accepted it: turn the marker into the accepted record,
+         *     which locks the year. If that fails the marker stays pending,
+         *     which is why the year is then "unconfirmed" and why the HMRC
+         *     check will find the declaration and confirm it.
+         *  4. HMRC definitely did not accept it: delete the marker.
+         *  5. LibreMTD cannot tell: keep the marker.
+         *
+         * What it came to is worked out inside that work and shown afterwards,
+         * so nothing registered waits for the JavaFX thread.
          */
         private fun submitDeclaration(calculationId: String) {
             scope.launch {
@@ -1167,51 +1532,111 @@ class FinalDeclarationSection(
                     logger.info { "submitDeclaration: Gov-Test-Scenario=$testScenario" }
                 }
 
-                val result = withContext(Dispatchers.IO) {
-                    IndividualCalculationsClient(client).submitFinalDeclaration(
-                        nino          = settings.nino,
-                        taxYear       = taxYear,
-                        calculationId = calculationId,
-                        context       = getContext(),
-                        testScenario  = testScenario,
-                    )
-                }
+                val outcome: DeclarationOutcome =
+                    PendingHmrcWork.shared.track("Final declaration for $taxYear") {
+                        withContext<DeclarationOutcome>(NonCancellable) {
+                            // The next statement was uncommented when testing closing the window during a declaration
+                            // kotlinx.coroutines.delay(10_000)
+                            // 1. The marker, before anything is sent.
+                            val markerId = try {
+                                withContext(Dispatchers.IO) {
+                                    SubmissionRepository.recordPendingFinalDeclaration(userId, taxYear)
+                                }
+                            } catch (e: Exception) {
+                                logger.error(e) { "Could not write the pending final declaration marker for $taxYear, so nothing was sent" }
+                                return@withContext DeclarationOutcome.MarkerNotWritten(e.message ?: e.toString())
+                            }
 
-                when (result) {
-                    is ApiResult.Failure -> {
-                        logger.error { "Final declaration failed: ${result.message}" }
-                        Platform.runLater {
-                            apply(FinalDeclState.Failed(result.message))
-                            onStatusChange("Final declaration failed")
+                            // 2. The declaration.
+                            val result = withContext(Dispatchers.IO) {
+                                IndividualCalculationsClient(client).submitFinalDeclaration(
+                                    nino          = settings.nino,
+                                    taxYear       = taxYear,
+                                    calculationId = calculationId,
+                                    context       = getContext(),
+                                    testScenario  = testScenario,
+                                )
+                            }
+
+                            when (result) {
+                                is ApiResult.Failure ->
+                                    if (result.outcomeUnknown) {
+                                        // 5. The marker stays.
+                                        DeclarationOutcome.OutcomeUnknown(result.message)
+                                    } else {
+                                        // 4. HMRC cannot have it. If deleting the
+                                        // marker fails, the marker stays pending
+                                        // and the next check clears it.
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                SubmissionRepository.deletePendingFinalDeclaration(markerId)
+                                            }
+                                        } catch (e: Exception) {
+                                            logger.error(e) { "Final declaration refused, but its pending marker could not be deleted" }
+                                        }
+                                        DeclarationOutcome.Rejected(result.message)
+                                    }
+
+                                is ApiResult.Success -> {
+                                    logger.info {
+                                        "Final declaration accepted: taxYear=$taxYear calculationId=$calculationId"
+                                    }
+                                    // 3. Lock the year.
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            SubmissionRepository.confirmPendingFinalDeclaration(markerId)
+                                        }
+                                        DeclarationOutcome.Recorded
+                                    } catch (e: Exception) {
+                                        logger.error(e) { "Final declaration accepted by HMRC but could not be recorded" }
+                                        DeclarationOutcome.NotRecorded(e.message ?: e.toString())
+                                    }
+                                }
+                            }
                         }
                     }
-                    is ApiResult.Success -> {
-                        logger.info { "Final declaration accepted: taxYear=$taxYear calculationId=$calculationId" }
-                        try {
-                            withContext(Dispatchers.IO) {
-                                SubmissionRepository.record(
-                                    userId         = userId,
-                                    taxYear        = taxYear,
-                                    submissionType = "final_declaration",
-                                    hmrcResponse   = "204",
+
+                Platform.runLater {
+                    when (outcome) {
+                        is DeclarationOutcome.MarkerNotWritten -> {
+                            apply(
+                                FinalDeclState.Failed(
+                                    "LibreMTD could not record that it was about to send the final " +
+                                            "declaration, so it did not send it. Nothing has reached HMRC: " +
+                                            "${outcome.error}\n\nThe details are in the log."
                                 )
-                            }
-                            Platform.runLater {
-                                apply(FinalDeclState.Done)
-                                onStatusChange("Final declaration submitted ✓")
-                            }
-                        } catch (e: Exception) {
-                            logger.error(e) { "Final declaration accepted by HMRC but could not be recorded" }
-                            Platform.runLater {
-                                apply(
-                                    FinalDeclState.Failed(
-                                        "HMRC accepted the final declaration, but LibreMTD could not record " +
-                                                "that in its database: ${e.message}\n\nDo not submit it again. " +
-                                                "The details are in the log."
-                                    )
-                                )
-                                onStatusChange("Final declaration accepted, but not recorded locally")
-                            }
+                            )
+                            onStatusChange("Final declaration not sent")
+                        }
+                        is DeclarationOutcome.Rejected -> {
+                            logger.error { "Final declaration failed: ${outcome.message}" }
+                            apply(FinalDeclState.Failed(outcome.message))
+                            onStatusChange("Final declaration failed")
+                        }
+                        is DeclarationOutcome.OutcomeUnknown -> {
+                            logger.error { "Final declaration outcome unknown: ${outcome.message}" }
+                            onStatusChange("Final declaration sent, outcome unknown")
+                            beginCheck(
+                                purpose        = CheckPurpose.AfterUncertainOutcome,
+                                wasUnconfirmed = true,
+                                leadIn         = outcome.message + "\n\n",
+                                text           = "Asking HMRC whether it received the final declaration…",
+                            )
+                        }
+                        is DeclarationOutcome.Recorded -> {
+                            apply(FinalDeclState.Done)
+                            onStatusChange("Final declaration submitted ✓")
+                        }
+                        is DeclarationOutcome.NotRecorded -> {
+                            onStatusChange("Final declaration accepted, but not recorded locally")
+                            beginCheck(
+                                purpose        = CheckPurpose.AfterUncertainOutcome,
+                                wasUnconfirmed = true,
+                                leadIn         = "HMRC accepted the final declaration, but LibreMTD could not " +
+                                        "record that in its database: ${outcome.error}\n\n" +
+                                        "Do not submit it again. The details are in the log.\n\n",
+                                text           = "Asking HMRC to confirm the final declaration…",
+                            )
                         }
                     }
                 }

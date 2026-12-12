@@ -19,6 +19,8 @@
 
 package org.charlesatkinson.libremtd.database
 
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -29,9 +31,12 @@ import java.sql.DriverManager
  * Runs the real Database.init against a new temporary file and reads the
  * table names and column names straight from SQLite with plain JDBC, so it
  * checks what the application really creates. It guards against the removed
- * allowances feature and the removed periods feature coming back by accident.
+ * allowances feature and the removed periods feature coming back by accident,
+ * and pins the shape of the status column of the submissions table.
  */
 class DatabaseSchemaTest {
+
+    private data class ColumnInfo(val name: String, val notNull: Boolean, val default: String?)
 
     private fun tablesOf(file: Path): List<String> =
         DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
@@ -47,6 +52,25 @@ class DatabaseSchemaTest {
             connection.createStatement().use { statement ->
                 statement.executeQuery("PRAGMA table_info($table)").use { rs ->
                     buildList { while (rs.next()) add(rs.getString("name")) }
+                }
+            }
+        }
+
+    private fun columnInfoOf(file: Path, table: String): List<ColumnInfo> =
+        DriverManager.getConnection("jdbc:sqlite:$file").use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery("PRAGMA table_info($table)").use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            add(
+                                ColumnInfo(
+                                    name    = rs.getString("name"),
+                                    notNull = rs.getInt("notnull") == 1,
+                                    default = rs.getString("dflt_value"),
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -80,6 +104,22 @@ class DatabaseSchemaTest {
                 val columns = columnsOf(file, table)
                 assertTrue("period_id" !in columns, "$table has period_id: $columns")
             }
+        } finally {
+            Database.close()
+        }
+    }
+
+    @Test
+    fun `submissions has a status column which must always be given a value`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("schema-test.db")
+
+        Database.init(file)
+        try {
+            val status = columnInfoOf(file, "submissions").firstOrNull { it.name == "status" }
+
+            assertNotNull(status, "submissions has no status column")
+            assertTrue(status!!.notNull, "the status column must be NOT NULL")
+            assertNull(status.default, "the status column must have no default, so a forgotten status fails loudly")
         } finally {
             Database.close()
         }

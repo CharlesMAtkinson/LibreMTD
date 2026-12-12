@@ -33,22 +33,45 @@ private val logger = KotlinLogging.logger {}
  * after the main window was closed. The process would then go on holding
  * the per-user instance lock and the database.
  *
- * When [stage] is hidden, [beforeExit] runs first (for tidying up windows
- * which should end cleanly), then [exit]. [exit] runs even if [beforeExit]
- * throws, because failing to quit is worse than failing to tidy.
+ * There are two stages to a close:
+ *
+ *  1. When the user closes the window (its close button, Alt+F4),
+ *     [confirmClose] is asked. If it returns false the close is vetoed: the
+ *     event is consumed and the window stays open, and neither [beforeExit]
+ *     nor [exit] runs. [confirmClose] may show a dialogue and later hide
+ *     [stage] itself to go ahead. That is not a user close request, so it
+ *     is not asked again. Calling hide() or close() from code never asks
+ *     [confirmClose] at all.
+ *  2. When [stage] is hidden, [beforeExit] runs first (for tidying up
+ *     windows which should end cleanly), then [exit]. [exit] runs even if
+ *     [beforeExit] throws, because failing to quit is worse than failing to
+ *     tidy.
+ *
+ * If [confirmClose] throws, the close goes ahead, for the same reason.
  *
  * [exit] defaults to Platform.exit(), which closes every remaining window
  * and then calls Application.stop(). It is a parameter so that a test can
  * observe it without ending the test JVM.
  *
- * This replaces any handler already set with setOnHidden on [stage].
- * Call it on the JavaFX thread.
+ * This replaces any handlers already set with setOnCloseRequest and
+ * setOnHidden on [stage]. Call it on the JavaFX thread.
  */
 fun exitWhenClosed(
     stage: Stage,
     beforeExit: () -> Unit = {},
+    confirmClose: () -> Boolean = { true },
     exit: () -> Unit = { Platform.exit() },
 ) {
+    stage.setOnCloseRequest { event ->
+        val allowed = try {
+            confirmClose()
+        } catch (e: Exception) {
+            logger.error(e) { "Checking whether it is safe to close failed; closing anyway" }
+            true
+        }
+        if (!allowed) event.consume()
+    }
+
     stage.setOnHidden {
         try {
             beforeExit()

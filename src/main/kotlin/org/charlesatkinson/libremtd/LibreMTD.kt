@@ -30,14 +30,25 @@ import org.charlesatkinson.libremtd.database.Database
 import org.charlesatkinson.libremtd.security.AuthorisationWindow
 import org.charlesatkinson.libremtd.ui.HelpWindow
 import org.charlesatkinson.libremtd.ui.LoginScreen
+import org.charlesatkinson.libremtd.ui.components.CloseGuard
+import org.charlesatkinson.libremtd.ui.components.GuardedAction
 import org.charlesatkinson.libremtd.utils.AppPaths
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.utils.PendingHmrcWork
 import org.charlesatkinson.libremtd.utils.SessionInstanceLock
 import org.charlesatkinson.libremtd.utils.enforceLogFilePermissions
 import org.charlesatkinson.libremtd.utils.exitWhenClosed
 import org.charlesatkinson.libremtd.utils.scheduleLogFilePermissionEnforcement
 
 private val logger = KotlinLogging.logger {}
+
+/**
+ * How long stop() waits for HMRC work still in progress (a call, and the
+ * local recording of its result) before it cancels everything and closes
+ * the database. The main window has already gone by then, so the user does
+ * not see the wait.
+ */
+private const val SHUTDOWN_GRACE_MILLIS = 3_000L
 
 class LibreMTD : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -102,11 +113,23 @@ class LibreMTD : Application() {
             // The two explicit closes let the authorisation flow end as
             // cancelled, and are the same two that a log out makes.
             // Platform.exit() then closes any other window and calls stop().
-            exitWhenClosed(primaryStage, beforeExit = {
-                logger.info { "Main window closed, so quitting" }
-                HelpWindow.close()
-                AuthorisationWindow.closeIfOpen()
-            })
+            //
+            // confirmClose is asked first, when the user closes the window.
+            // While HMRC work is in progress it shows a dialogue and vetoes
+            // the close; if the user chooses "Quit anyway" the dialogue hides
+            // the stage itself, which skips the veto and goes straight to the
+            // exit below. See CloseGuard.
+            exitWhenClosed(
+                primaryStage,
+                beforeExit = {
+                    logger.info { "Main window closed, so quitting" }
+                    HelpWindow.close()
+                    AuthorisationWindow.closeIfOpen()
+                },
+                confirmClose = {
+                    CloseGuard.check(primaryStage, GuardedAction.Quit) { primaryStage.hide() }
+                },
+            )
 
             logger.info { "Application started successfully" }
 
@@ -118,6 +141,23 @@ class LibreMTD : Application() {
 
     override fun stop() {
         logger.info { "Shutting down LibreMTD" }
+
+        // Give HMRC work already in progress a chance to finish, including
+        // the local recording of its result, before the database is closed
+        // and the scope cancelled. A call which has been sent cannot be
+        // recalled, so this is the last chance to record what HMRC did.
+        try {
+            if (!PendingHmrcWork.shared.awaitIdle(SHUTDOWN_GRACE_MILLIS)) {
+                val pending = PendingHmrcWork.shared.snapshot()
+                logger.warn {
+                    "HMRC work was still in progress after ${SHUTDOWN_GRACE_MILLIS} ms, so shutting down anyway: " +
+                            "${pending.labels} (unnamed: ${pending.anonymousCount})"
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+
         // The operating system would release the lock at process exit
         // anyway; releasing it explicitly just makes the intent visible.
         SessionInstanceLock.release()

@@ -30,9 +30,11 @@ import javafx.beans.property.SimpleStringProperty
 import javafx.util.StringConverter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.javafx.JavaFx
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.ExpensePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.ExpensePropertyUkRepository
 import org.charlesatkinson.libremtd.database.ForeignPropertyElection
@@ -61,6 +63,9 @@ import org.charlesatkinson.libremtd.ui.components.infoPopup
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.utils.PendingHmrcWork
+
+private val logger = KotlinLogging.logger {}
 
 private val UK_POSTCODE_REGEX = Regex("^[A-Z]{1,2}[0-9][0-9A-Z]? ?[0-9][A-Z]{2}$")
 private val ISO_ALPHA3_REGEX  = Regex("^[A-Z]{3}$")
@@ -98,6 +103,17 @@ internal fun canRegisterWithHmrc(property: Property): Boolean =
             property.hmrcPropertyId == null &&
             property.endedAt == null
 
+/**
+ * The text shown when HMRC accepted a change to a foreign property but
+ * LibreMTD could not record it locally, so the two may now disagree.
+ * [what] says what HMRC accepted, completing "HMRC accepted ...".
+ *
+ * Top-level and free of JavaFX so that the wording can be unit tested.
+ */
+internal fun notRecordedMessage(what: String, error: String?): String =
+    "HMRC accepted $what, but LibreMTD could not record that: ${error ?: "unknown error"}\n\n" +
+            "LibreMTD and HMRC may now disagree. The details are in the log."
+
 private data class ForeignPropertyEndDetails(
     val endDate: String,
     val endReason: ForeignPropertyEndReason,
@@ -113,6 +129,69 @@ private data class UkEditDetails(
 private data class ForeignEditDetails(
     val address: String,
 )
+
+/**
+ * What an HMRC call which changes a foreign property, and the local
+ * recording which follows it, came to. See [callHmrcAndRecord].
+ */
+internal sealed class CallOutcome {
+    /** HMRC accepted the change and LibreMTD recorded it. */
+    object Succeeded : CallOutcome()
+    /** HMRC refused the change, or could not be reached. Nothing changed locally. */
+    data class Rejected(val message: String) : CallOutcome()
+    /** HMRC accepted the change but LibreMTD could not record it. */
+    data class NotRecorded(val error: String?) : CallOutcome()
+}
+
+/**
+ * Makes one HMRC call which changes a foreign property, then records the
+ * result locally, as one piece of work registered in [work] under [label] so
+ * that quitting or logging out is held up until both have finished.
+ *
+ * [call] is the HMRC call. If it succeeds, [record] is given its result
+ * and makes the local change. Both run NonCancellable: an HMRC call
+ * which has been sent cannot be recalled, and if the application is
+ * shutting down the local record must still be made when HMRC answers.
+ * (If the caller is cancelled meanwhile, this function itself ends with a
+ * cancellation instead of returning a [CallOutcome], but [call] and [record]
+ * have by then run to the end.)
+ *
+ * Nothing in here may wait for the JavaFX thread, so that Application.stop
+ * (which waits for [work] on that thread) cannot be kept waiting by a block
+ * which is itself waiting for it. Prompts for the user and error dialogues
+ * therefore belong before this call or after it, never in [call] or
+ * [record]. What happened is returned for the caller to show.
+ *
+ * Failures of [record] are caught and returned as
+ * [CallOutcome.NotRecorded], because by then HMRC has already changed
+ * something and the user must be told that LibreMTD has not caught up. A
+ * failure of [call] itself is not caught: [call] reports HMRC's refusals as
+ * an [ApiResult.Failure], and anything it throws is a fault which should be
+ * seen. [work] is released either way.
+ *
+ * Top-level and internal, with the registry as a parameter, so that it can
+ * be unit tested with a registry of its own.
+ */
+internal suspend fun <T> callHmrcAndRecord(
+    label:  String,
+    call:   suspend () -> ApiResult<T>,
+    record: suspend (T) -> Unit,
+    work:   PendingHmrcWork = PendingHmrcWork.shared,
+): CallOutcome =
+    work.track(label) {
+        withContext(NonCancellable) {
+            when (val result = call()) {
+                is ApiResult.Failure -> CallOutcome.Rejected(result.message)
+                is ApiResult.Success -> try {
+                    record(result.data)
+                    CallOutcome.Succeeded
+                } catch (e: Exception) {
+                    logger.error(e) { "$label: HMRC accepted the change but recording it locally failed" }
+                    CallOutcome.NotRecorded(e.message)
+                }
+            }
+        }
+    }
 
 /**
  * @param onPropertiesChanged Called on the JavaFX thread after every reload
@@ -413,35 +492,55 @@ class PropertiesPane(
                 fraudHeaders   = FraudPreventionHeaders(),
             )
 
-            val result = ForeignPropertyClient(client).create(
-                nino         = settings.nino,
-                businessId   = settings.businessIdForeign,
-                taxYear      = taxYear,
-                propertyName = address,
-                countryCode  = country,
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
-            )
+            // Set as soon as HMRC has answered, so that if the local
+            // recording then fails the message can name the HMRC property.
+            var hmrcPropertyId: String? = null
 
-            when (result) {
-                is ApiResult.Success -> {
+            val outcome = callHmrcAndRecord(
+                label = "Registering a foreign property with HMRC",
+                call  = {
+                    ForeignPropertyClient(client).create(
+                        nino         = settings.nino,
+                        businessId   = settings.businessIdForeign,
+                        taxYear      = taxYear,
+                        propertyName = address,
+                        countryCode  = country,
+                        context      = ClientContext(800, 600),
+                        testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+                    )
+                },
+                record = { newHmrcPropertyId ->
+                    hmrcPropertyId = newHmrcPropertyId
                     val property = PropertyRepository.create(
                         userId = userId, address = address,
                         propertyType = PropertyType.FOREIGN, countryCode = country,
                     )
-                    PropertyRepository.registerWithHmrc(property.id, result.data, taxYear)
+                    PropertyRepository.registerWithHmrc(property.id, newHmrcPropertyId, taxYear)
                     ForeignPropertyElectionRepository.set(property.id, taxYear, ftcr)
-                    withContext(Dispatchers.JavaFx) {
-                        addBtn.isDisable = false
+                },
+            )
+
+            withContext(Dispatchers.JavaFx) {
+                addBtn.isDisable = false
+                when (outcome) {
+                    is CallOutcome.Succeeded -> {
                         loadProperties()
                         clearForm()
                         onStatusChange("Foreign property created and added ✓")
                     }
-                }
-                is ApiResult.Failure -> {
-                    withContext(Dispatchers.JavaFx) {
-                        addBtn.isDisable = false
-                        Dialogs.showError(result.message)
+                    is CallOutcome.Rejected -> Dialogs.showError(outcome.message)
+                    is CallOutcome.NotRecorded -> {
+                        loadProperties()
+                        val what = if (hmrcPropertyId != null)
+                            "the new foreign property (HMRC property ID $hmrcPropertyId)"
+                        else
+                            "the new foreign property"
+                        Dialogs.showError(
+                            notRecordedMessage(what, outcome.error) +
+                                    "\n\nDo not add it again: that would register a second property with HMRC.",
+                            title = "Property not fully recorded",
+                        )
+                        onStatusChange("Foreign property created with HMRC, but not fully recorded")
                     }
                 }
             }
@@ -593,31 +692,40 @@ class PropertiesPane(
                 fraudHeaders   = FraudPreventionHeaders(),
             )
 
-            val result = ForeignPropertyClient(client).rename(
-                nino         = settings.nino,
-                propertyId   = selected.hmrcPropertyId!!,
-                taxYear      = taxYear,
-                propertyName = edited.address,
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+            val outcome = callHmrcAndRecord(
+                label = "Renaming a foreign property with HMRC",
+                call  = {
+                    ForeignPropertyClient(client).rename(
+                        nino         = settings.nino,
+                        propertyId   = selected.hmrcPropertyId!!,
+                        taxYear      = taxYear,
+                        propertyName = edited.address,
+                        context      = ClientContext(800, 600),
+                        testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+                    )
+                },
+                record = { PropertyRepository.updateForeignAddress(selected.id, edited.address) },
             )
 
-            when (result) {
-                is ApiResult.Success -> {
-                    PropertyRepository.updateForeignAddress(selected.id, edited.address)
-                    withContext(Dispatchers.JavaFx) {
+            withContext(Dispatchers.JavaFx) {
+                when (outcome) {
+                    is CallOutcome.Succeeded -> {
                         onEdited()
                         onStatusChange("Foreign property renamed with HMRC and locally ✓")
                     }
-                }
-                is ApiResult.Failure -> {
-                    withContext(Dispatchers.JavaFx) {
+                    is CallOutcome.Rejected -> Dialogs.showError(
+                        "Could not rename the property with HMRC, so the local address has " +
+                                "not been changed either – this keeps LibreMTD and HMRC in sync.\n\n" +
+                                outcome.message,
+                        title = "HMRC update failed",
+                    )
+                    is CallOutcome.NotRecorded -> {
+                        onEdited()
                         Dialogs.showError(
-                            "Could not rename the property with HMRC, so the local address has " +
-                                    "not been changed either – this keeps LibreMTD and HMRC in sync.\n\n" +
-                                    result.message,
-                            title = "HMRC update failed",
+                            notRecordedMessage("the new address for ${selected.address}", outcome.error),
+                            title = "Rename not fully recorded",
                         )
+                        onStatusChange("Foreign property renamed with HMRC, but not recorded locally")
                     }
                 }
             }
@@ -702,29 +810,47 @@ class PropertiesPane(
                 fraudHeaders   = FraudPreventionHeaders(),
             )
 
-            val result = ForeignPropertyClient(client).create(
-                nino         = settings.nino,
-                businessId   = settings.businessIdForeign,
-                taxYear      = taxYear,
-                propertyName = selected.address,
-                countryCode  = selected.countryCode ?: "",
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+            var hmrcPropertyId: String? = null
+
+            val outcome = callHmrcAndRecord(
+                label = "Registering a foreign property with HMRC",
+                call  = {
+                    ForeignPropertyClient(client).create(
+                        nino         = settings.nino,
+                        businessId   = settings.businessIdForeign,
+                        taxYear      = taxYear,
+                        propertyName = selected.address,
+                        countryCode  = selected.countryCode ?: "",
+                        context      = ClientContext(800, 600),
+                        testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+                    )
+                },
+                record = { newHmrcPropertyId ->
+                    hmrcPropertyId = newHmrcPropertyId
+                    PropertyRepository.registerWithHmrc(selected.id, newHmrcPropertyId, taxYear)
+                },
             )
 
-            when (result) {
-                is ApiResult.Success -> {
-                    PropertyRepository.registerWithHmrc(selected.id, result.data, taxYear)
-                    withContext(Dispatchers.JavaFx) {
-                        registering.set(false)
+            withContext(Dispatchers.JavaFx) {
+                registering.set(false)
+                when (outcome) {
+                    is CallOutcome.Succeeded -> {
                         loadProperties()
                         onStatusChange("Property registered with HMRC ✓")
                     }
-                }
-                is ApiResult.Failure -> {
-                    withContext(Dispatchers.JavaFx) {
-                        registering.set(false)
-                        Dialogs.showError(result.message)
+                    is CallOutcome.Rejected -> Dialogs.showError(outcome.message)
+                    is CallOutcome.NotRecorded -> {
+                        loadProperties()
+                        val what = if (hmrcPropertyId != null)
+                            "the registration of ${selected.address} (HMRC property ID $hmrcPropertyId)"
+                        else
+                            "the registration of ${selected.address}"
+                        Dialogs.showError(
+                            notRecordedMessage(what, outcome.error) +
+                                    "\n\nDo not register it again: that would create a second property with HMRC.",
+                            title = "Registration not recorded",
+                        )
+                        onStatusChange("Property registered with HMRC, but not recorded locally")
                     }
                 }
             }
@@ -1235,32 +1361,41 @@ class PropertiesPane(
                 fraudHeaders   = FraudPreventionHeaders(),
             )
 
-            val result = ForeignPropertyClient(client).end(
-                nino         = settings.nino,
-                propertyId   = selected.hmrcPropertyId!!,
-                taxYear      = taxYear,
-                propertyName = selected.address,
-                endDate      = endDetails.endDate,
-                endReason    = endDetails.endReason,
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+            val outcome = callHmrcAndRecord(
+                label = "Ending a foreign property with HMRC",
+                call  = {
+                    ForeignPropertyClient(client).end(
+                        nino         = settings.nino,
+                        propertyId   = selected.hmrcPropertyId!!,
+                        taxYear      = taxYear,
+                        propertyName = selected.address,
+                        endDate      = endDetails.endDate,
+                        endReason    = endDetails.endReason,
+                        context      = ClientContext(800, 600),
+                        testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
+                    )
+                },
+                record = { PropertyRepository.end(selected.id) },
             )
 
-            when (result) {
-                is ApiResult.Success -> {
-                    PropertyRepository.end(selected.id)
-                    withContext(Dispatchers.JavaFx) {
+            withContext(Dispatchers.JavaFx) {
+                when (outcome) {
+                    is CallOutcome.Succeeded -> {
                         onEnded()
                         onStatusChange("Foreign property ended with HMRC and locally ✓")
                     }
-                }
-                is ApiResult.Failure -> {
-                    withContext(Dispatchers.JavaFx) {
+                    is CallOutcome.Rejected -> Dialogs.showError(
+                        "Could not end the property with HMRC, so it has not been marked as " +
+                                "ended locally either – this keeps LibreMTD and HMRC in sync.\n\n${outcome.message}",
+                        title = "HMRC update failed",
+                    )
+                    is CallOutcome.NotRecorded -> {
+                        onEnded()
                         Dialogs.showError(
-                            "Could not end the property with HMRC, so it has not been marked as " +
-                                    "ended locally either – this keeps LibreMTD and HMRC in sync.\n\n${result.message}",
-                            title = "HMRC update failed",
+                            notRecordedMessage("the ending of ${selected.address}", outcome.error),
+                            title = "End of letting not recorded",
                         )
+                        onStatusChange("Foreign property ended with HMRC, but not recorded locally")
                     }
                 }
             }

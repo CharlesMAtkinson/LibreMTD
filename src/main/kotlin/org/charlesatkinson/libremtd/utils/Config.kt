@@ -128,6 +128,11 @@ object Config {
     // Obligations API scenarios (GET /obligations/details/{nino}/income-and-expenditure):
     //   FULFILLED, OPEN, DYNAMIC, CUMULATIVE, NOT_FOUND, NO_OBLIGATIONS_FOUND, INSOLVENT_TRADER
     //
+    // Obligations API 3.0 final declaration scenarios (GET /obligations/details/{nino}/crystallisation):
+    //   DEFAULT (an open obligation), MULTIPLE, INSOLVENT_TRADER, NOT_FOUND, DYNAMIC
+    //   (DYNAMIC changes periodStartDate, periodEndDate, dueDate and receivedDate to
+    //   correspond to the request.) Taken from HMRC's specification.
+    //
     // Individual Calculations API scenarios (POST …/trigger/{calculationType}):
     //   DEFAULT, SUBMISSION_FAILED, TAX_YEAR_NOT_SUPPORTED, …
     //
@@ -176,6 +181,18 @@ object Config {
     /** Gov-Test-Scenario for the obligations fetch. Null → DEFAULT. */
     val sandboxObligationsScenario: String? by lazy {
         System.getenv("HMRC_SANDBOX_OBLIGATIONS_SCENARIO")?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Gov-Test-Scenario for the final declaration obligations check
+     * (Retrieve Income Tax (Self Assessment) Final Declaration Obligations).
+     * Null → DEFAULT, which simulates one open obligation. Values: MULTIPLE,
+     * INSOLVENT_TRADER, NOT_FOUND, DYNAMIC. DEFAULT's dates may not fall in
+     * the tax year asked about, in which case LibreMTD cannot tell whether the
+     * year is declared; DYNAMIC adjusts the dates to the request.
+     */
+    val sandboxFinalDeclObligationsScenario: String? by lazy {
+        System.getenv("HMRC_SANDBOX_FINAL_DECL_OBLIGATIONS_SCENARIO")?.takeIf { it.isNotBlank() }
     }
 
     /**

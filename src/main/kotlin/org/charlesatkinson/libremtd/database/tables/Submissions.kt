@@ -27,5 +27,13 @@ object Submissions : Table("submissions") {
     val submittedAt    = text("submitted_at")
     val hmrcResponse   = text("hmrc_response")
 
+    /**
+     * Either "accepted" (a completed submission) or "pending" (a final
+     * declaration which was about to be sent, and whose outcome is not
+     * known). Every insert must state it: see the STATUS_ constants in
+     * SubmissionRepository.
+     */
+    val status         = text("status")
+
     override val primaryKey = PrimaryKey(id)
 }
