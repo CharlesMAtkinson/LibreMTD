@@ -207,7 +207,7 @@ class TaxSummaryPane(
 
         scope.launch {
             try {
-                if (TokenStore.isExpired() || TokenStore.getAccessToken() == null) {
+                if (!TokenStore.isConnected()) {
                     Platform.runLater {
                         refreshBtn.isDisable = false
                         inlineStatus.text    = "Not connected to HMRC — use HMRC Connect first"

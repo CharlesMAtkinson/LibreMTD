@@ -122,7 +122,7 @@ class ObligationsSection(
     }
 
     fun refresh(taxYear: String) {
-        if (TokenStore.isExpired() || TokenStore.getAccessToken() == null) {
+        if (!TokenStore.isConnected()) {
             logger.info { "ObligationsSection.refresh: skipped — not connected" }
             return
         }

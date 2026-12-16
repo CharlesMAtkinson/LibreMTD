@@ -45,7 +45,6 @@ dependencies {
 
     // HTTP Client (Java 11+)
     // Built-in java.net.http.HttpClient - no additional dependency needed
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // OAuth 2.0
     implementation("com.nimbusds:oauth2-oidc-sdk:11.9.1")

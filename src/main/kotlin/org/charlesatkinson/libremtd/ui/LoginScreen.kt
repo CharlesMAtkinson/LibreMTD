@@ -44,7 +44,6 @@ import org.charlesatkinson.libremtd.utils.UserInstanceLock
 import org.charlesatkinson.libremtd.utils.UserLogging
 import org.charlesatkinson.libremtd.utils.UserNameRules
 import org.charlesatkinson.libremtd.utils.enforceLogFilePermissions
-import java.time.LocalDateTime
 
 private val logger = KotlinLogging.logger {}
 private val settingsRepository = SettingsRepository()
@@ -291,22 +290,8 @@ class LoginScreen(
         // The user's log file now exists; do not wait for the periodic fix-up.
         enforceLogFilePermissions(AppPaths.logDir)
 
-        // Reload tokens from database if they exist and haven't expired
-        user.hmrcAccessToken?.let { accessToken ->
-            user.hmrcRefreshToken?.let { refreshToken ->
-                val expiry = user.tokenExpiry
-                if (expiry != null && expiry.isAfter(LocalDateTime.now().plusMinutes(1))) {
-                    TokenStore.restore(
-                        accessToken  = accessToken,
-                        refreshToken = refreshToken,
-                        expiresAt    = expiry,
-                    )
-                    logger.info { "Restored valid tokens from database for userId=${user.id}" }
-                } else {
-                    logger.info { "Stored tokens expired – user will need to reconnect to HMRC" }
-                }
-            }
-        }
+        // Restores an unexpired HMRC token, or deletes an expired one
+        TokenStore.restoreFromLogin(user)
 
         try {
             openMainWindow(user)
@@ -359,7 +344,7 @@ class LoginScreen(
 
     private fun openMainWindow(user: User) {
         val prefs = UiPreferences(user.id)
-        val initialMtdStatus = if (!TokenStore.isExpired() && TokenStore.getAccessToken() != null)
+        val initialMtdStatus = if (TokenStore.isConnected())
             MtdConnectionStatus.Connected
         else
             MtdConnectionStatus.Disconnected

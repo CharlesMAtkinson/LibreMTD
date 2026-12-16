@@ -25,9 +25,8 @@ object Users : Table("libremtd_users") {
     val username = varchar("username", 255).uniqueIndex()
     val passwordHash = varchar("password_hash", 60)
 
-    // HMRC OAuth tokens
+    // HMRC OAuth access token. The refresh token is deliberately not kept.
     val hmrcAccessToken = text("hmrc_access_token").nullable()
-    val hmrcRefreshToken = text("hmrc_refresh_token").nullable()
     val tokenExpiry = datetime("token_expiry").nullable()
 
     val createdAt = datetime("created_at")

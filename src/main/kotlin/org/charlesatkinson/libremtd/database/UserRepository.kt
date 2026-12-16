@@ -28,7 +28,6 @@ data class User(
     val id: Int,
     val username: String,
     val hmrcAccessToken: String?,
-    val hmrcRefreshToken: String?,
     val tokenExpiry: LocalDateTime?
 )
 
@@ -64,7 +63,6 @@ object UserRepository {
                 id = userId,
                 username = username,
                 hmrcAccessToken = null,
-                hmrcRefreshToken = null,
                 tokenExpiry = null
             )
         }
@@ -90,7 +88,6 @@ object UserRepository {
                 id = row[Users.id],
                 username = row[Users.username],
                 hmrcAccessToken = row[Users.hmrcAccessToken],
-                hmrcRefreshToken = row[Users.hmrcRefreshToken],
                 tokenExpiry = row[Users.tokenExpiry]
             )
         }
@@ -99,13 +96,11 @@ object UserRepository {
     fun updateHMRCTokens(
         userId: Int,
         accessToken: String,
-        refreshToken: String,
         expiresIn: Int
     ) {
         transaction {
             Users.update({ Users.id eq userId }) {
                 it[hmrcAccessToken] = accessToken
-                it[hmrcRefreshToken] = refreshToken
                 it[tokenExpiry] = LocalDateTime.now().plusSeconds(expiresIn.toLong())
             }
         }
@@ -115,7 +110,6 @@ object UserRepository {
         transaction {
             Users.update({ Users.id eq userId }) {
                 it[hmrcAccessToken]  = null
-                it[hmrcRefreshToken] = null
                 it[tokenExpiry]      = null
             }
         }

@@ -164,11 +164,22 @@ object AppPaths {
     // which is not beside the database the lock protects.
     val locksDir: Path = requireDir(dataDir.resolve("locks"), "lock directory", ownerOnly = true)
 
-    // Device ID file (/var/tmp/<APP_NAME>-deviceId)
+    // Device ID file (/var/tmp/<APP_NAME>-deviceId), shared by every Linux
+    // user of the computer. /var/tmp can be cleaned by systemd-tmpfiles, so
+    // see deviceIdBackupFile.
     val deviceIdFile: Path = varTmpFile("$APP_NAME-deviceId")
 
-    // Licence ID file (/var/tmp/<APP_NAME>-licenceId)
+    // Backup of the Device ID, in the user's own data directory, which
+    // nothing cleans. If deviceIdFile has gone, the Device ID is restored
+    // from this rather than a new one being made. See readOrCreatePersistentId.
+    val deviceIdBackupFile: Path = dataDir.resolve("deviceId")
+
+    // Licence ID file (/var/tmp/<APP_NAME>-licenceId). LibreMTD has no real
+    // licence: this is a workaround for Gov-Vendor-License-IDs.
     val licenceIdFile: Path = varTmpFile("$APP_NAME-licenceId")
+
+    // Backup of the licence ID, as for deviceIdBackupFile.
+    val licenceIdBackupFile: Path = dataDir.resolve("licenceId")
 
     /**
      * The directory for the HMRC sign-in WebView's local storage for the

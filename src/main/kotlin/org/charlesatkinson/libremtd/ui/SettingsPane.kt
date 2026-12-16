@@ -17,8 +17,8 @@
 
 package org.charlesatkinson.libremtd.ui
 
-import javafx.application.Platform
 import javafx.beans.binding.Bindings
+import javafx.beans.property.SimpleObjectProperty
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.control.*
@@ -31,16 +31,14 @@ import kotlinx.coroutines.withContext
 import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.HmrcSettings
 import org.charlesatkinson.libremtd.database.SettingsRepository
+import org.charlesatkinson.libremtd.database.tables.HmrcSettings.ukPropertyBusinessId
 import org.charlesatkinson.libremtd.network.BusinessDetailsClient
 import org.charlesatkinson.libremtd.network.ClientContext
 import org.charlesatkinson.libremtd.network.HmrcApiClient
-import org.charlesatkinson.libremtd.security.FraudPreventionHeaders
-import org.charlesatkinson.libremtd.security.OAuth2Handler
 import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.ui.components.Dialogs
 import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.Config
-import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.ui.components.hintLabel
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 
@@ -50,10 +48,11 @@ class SettingsPane(
     private val scope:              CoroutineScope,
     private val userId:             Int,
     private val settingsRepository: SettingsRepository = SettingsRepository(),
+    private val getApiClient:       suspend () -> HmrcApiClient?,
+    private val getContext:         () -> ClientContext,
     private val onStatusChange:     (String) -> Unit,
     private val onSettingsSaved:    () -> Unit = {},
 ) {
-    private val prefs = UiPreferences(userId)
     val root: VBox
 
     private val ninoField         = TextField()
@@ -86,13 +85,23 @@ class SettingsPane(
     }
 
     private data class SettingsSnapshot(
-        val nino: String, val utr: String, val businessIdUk: String, val businessIdForeign: String,
-        val fullName: String, val dob: String,
-        val line1: String, val line2: String, val line3: String, val postcode: String,
-        val clientId: String, val clientSecret: String,
+        val clientId: String,
+        val clientSecret: String,
+        val nino: String,
+        val utr: String,
+        val fullName: String,
+        val dob: String,
+        val line1: String,
+        val line2: String,
+        val line3: String,
+        val postcode: String,
+        val businessIdUk: String,
+        val businessIdForeign: String,
     )
 
-    private var savedSnapshot = emptySnapshot()
+    // What is in the database. A property, so that the Save button is
+    // re-evaluated when this changes as well as when a field does.
+    private val savedSnapshot = SimpleObjectProperty(emptySnapshot())
 
     init {
         root = buildUI()
@@ -119,7 +128,8 @@ class SettingsPane(
 
     private fun bindSaveButton() {
         val isDirty = Bindings.createBooleanBinding(
-            { currentSnapshot() != savedSnapshot },
+            { currentSnapshot() != savedSnapshot.get() },
+            savedSnapshot,
             ninoField.textProperty(),
             utrField.textProperty(),
             fullNameField.textProperty(),
@@ -186,12 +196,36 @@ class SettingsPane(
 
         val fetchBusinessIdUkBtn = Button("Fetch from HMRC").apply {
             styleClass.add("primary-action-button")
-            setOnAction { handleFetchBusinessIdUk() }
+            setOnAction {
+                fetchBusinessId(
+                    button       = this,
+                    field        = businessIdUkField,
+                    what         = "Business ID",
+                    failureTitle = "Fetch Business ID Failed",
+                    fetch        = { client, nino, context, scenario ->
+                        client.fetchUkPropertyBusinessId(nino = nino, context = context, testScenario = scenario)
+                    },
+                    withId       = { settings, id -> settings.copy(ukPropertyBusinessId = id) },
+                    snapshotWith = { snapshot, id -> snapshot.copy(businessIdUk = id) },
+                )
+            }
         }
 
         val fetchForeignBusinessIdBtn = Button("Fetch from HMRC").apply {
             styleClass.add("primary-action-button")
-            setOnAction { handleFetchForeignBusinessId() }
+            setOnAction {
+                fetchBusinessId(
+                    button       = this,
+                    field        = businessIdForeignField,
+                    what         = "Foreign property business ID",
+                    failureTitle = "Fetch Foreign Business ID Failed",
+                    fetch        = { client, nino, context, scenario ->
+                        client.fetchForeignPropertyBusinessId(nino = nino, context = context, testScenario = scenario)
+                    },
+                    withId       = { settings, id -> settings.copy(foreignPropertyBusinessId = id) },
+                    snapshotWith = { snapshot, id -> snapshot.copy(businessIdForeign = id) },
+                )
+            }
         }
 
         return buildSection(
@@ -228,7 +262,7 @@ class SettingsPane(
 
         return buildSection(
             title = "HMRC Developer credentials",
-            hint  = "Sandbox / developer use only — not required in production",
+            hint  = "Sandbox / developer use only – not required in production",
             rows  = listOf(
                 buildRow("Client ID",     clientIdField),
                 buildRow("Client Secret", clientSecretField),
@@ -266,32 +300,50 @@ class SettingsPane(
         }
 
         val settings = HmrcSettings(
-            userId            = userId,
-            clientId          = clientId,
-            clientSecret      = clientSecret,
-            nino              = nino,
-            utr               = utr,
-            businessIdUk      = businessIdUk,
-            businessIdForeign = businessIdForeign,
-            fullName          = fullName,
-            dateOfBirth       = dob,
-            addressLine1      = line1,
-            addressLine2      = line2,
-            addressLine3      = line3,
-            postcode          = postcode,
+            userId                    = userId,
+            clientId                  = clientId,
+            clientSecret              = clientSecret,
+            nino                      = nino,
+            utr                       = utr,
+            fullName                  = fullName,
+            dateOfBirth               = dob,
+            addressLine1              = line1,
+            addressLine2              = line2,
+            addressLine3              = line3,
+            postcode                  = postcode,
+            ukPropertyBusinessId      = businessIdUk,
+            foreignPropertyBusinessId = businessIdForeign,
         )
+
+        val snapshot = currentSnapshot()
 
         scope.launch(Dispatchers.IO) {
             settingsRepository.save(settings)
             withContext(Dispatchers.JavaFx) {
-                savedSnapshot = currentSnapshot()
+                // What was saved, which need not be what is on screen now.
+                savedSnapshot.set(snapshot)
                 onStatusChange("Settings saved ✓")
                 onSettingsSaved()
             }
         }
     }
 
-    private fun handleFetchBusinessIdUk() {
+    /**
+     * Fetches one of the two business IDs from HMRC, shows it in [field] and
+     * saves it. Only that ID is saved: other edits on screen stay unsaved,
+     * and anything saved while HMRC was answering is kept.
+     *
+     * The NINO is the one on screen, which need not have been saved yet.
+     */
+    private fun fetchBusinessId(
+        button:       Button,
+        field:        TextField,
+        what:         String,
+        failureTitle: String,
+        fetch:        suspend (BusinessDetailsClient, String, ClientContext, String?) -> ApiResult<String>,
+        withId:       (HmrcSettings, String) -> HmrcSettings,
+        snapshotWith: (SettingsSnapshot, String) -> SettingsSnapshot,
+    ) {
         val nino = ninoField.text.trim()
         if (nino.isBlank()) {
             Dialogs.showError("Enter your NINO first.")
@@ -303,112 +355,33 @@ class SettingsPane(
             return
         }
 
-        scope.launch {
-            val settings = withContext(Dispatchers.IO) {
-                settingsRepository.load(userId)
-            }
+        // Read on the JavaFX thread, when the user asks for the call.
+        val context = getContext()
+        button.isDisable = true
 
-            if (settings == null || settings.clientId.isBlank()) {
-                Platform.runLater { Dialogs.showError("Save your Client ID and Secret first.") }
-                return@launch
-            }
-
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs = prefs
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
-
-            val result = BusinessDetailsClient(client).fetchUkPropertyBusinessId(
-                nino         = nino,
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
-            )
-
-            Platform.runLater {
-                when (result) {
-                    is ApiResult.Success -> {
-                        businessIdUkField.text = result.data
-                        scope.launch(Dispatchers.IO) {
-                            settings.copy(businessIdUk = result.data)
-                                .also { settingsRepository.save(it) }
-                            withContext(Dispatchers.JavaFx) {
-                                savedSnapshot = currentSnapshot()
-                            }
-                        }
-                        onStatusChange("Business ID fetched and saved: ${result.data} ✓")
-                    }
-                    is ApiResult.Failure -> {
-                        Dialogs.showError(result.message, title = "Fetch Business ID Failed")
-                    }
+        scope.launch(Dispatchers.JavaFx) {
+            try {
+                val client = getApiClient()
+                if (client == null) {
+                    Dialogs.showError("Save your Client ID and Secret first.")
+                    return@launch
                 }
-            }
-        }
-    }
 
-    private fun handleFetchForeignBusinessId() {
-        val nino = ninoField.text.trim()
-        if (nino.isBlank()) {
-            Dialogs.showError("Enter your NINO first.")
-            return
-        }
-
-        if (!TokenStore.isConnected()) {
-            Dialogs.showError("Connect to HMRC first via HMRC Connect.")
-            return
-        }
-
-        scope.launch {
-            val settings = withContext(Dispatchers.IO) {
-                settingsRepository.load(userId)
-            }
-
-            if (settings == null || settings.clientId.isBlank()) {
-                Platform.runLater { Dialogs.showError("Save your Client ID and Secret first.") }
-                return@launch
-            }
-
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs = prefs
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
-
-            val result = BusinessDetailsClient(client).fetchForeignPropertyBusinessId(
-                nino         = nino,
-                context      = ClientContext(800, 600),
-                testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
-            )
-
-            Platform.runLater {
-                when (result) {
+                val scenario = if (Config.hmrcSandbox) "STATEFUL" else null
+                when (val result = fetch(BusinessDetailsClient(client), nino, context, scenario)) {
                     is ApiResult.Success -> {
-                        businessIdForeignField.text = result.data
-                        scope.launch(Dispatchers.IO) {
-                            settings.copy(businessIdForeign = result.data)
-                                .also { settingsRepository.save(it) }
-                            withContext(Dispatchers.JavaFx) {
-                                savedSnapshot = currentSnapshot()
-                            }
+                        val id = result.data
+                        field.text = id
+                        withContext(Dispatchers.IO) {
+                            settingsRepository.load(userId)?.let { settingsRepository.save(withId(it, id)) }
                         }
-                        onStatusChange("Foreign property business ID fetched and saved: ${result.data} ✓")
+                        savedSnapshot.set(snapshotWith(savedSnapshot.get(), id))
+                        onStatusChange("$what fetched and saved: $id ✓")
                     }
-                    is ApiResult.Failure -> {
-                        Dialogs.showError(result.message, title = "Fetch Foreign Business ID Failed")
-                    }
+                    is ApiResult.Failure -> Dialogs.showError(result.message, title = failureTitle)
                 }
+            } finally {
+                button.isDisable = false
             }
         }
     }
@@ -420,8 +393,8 @@ class SettingsPane(
                 settings?.let { s ->
                     ninoField.text              = s.nino
                     utrField.text                = s.utr
-                    businessIdUkField.text       = s.businessIdUk
-                    businessIdForeignField.text  = s.businessIdForeign
+                    businessIdUkField.text       = s.ukPropertyBusinessId
+                    businessIdForeignField.text  = s.foreignPropertyBusinessId
                     fullNameField.text           = s.fullName
                     dateOfBirthField.text        = s.dateOfBirth
                     addressLine1Field.text       = s.addressLine1
@@ -431,7 +404,7 @@ class SettingsPane(
                     clientIdField.text           = s.clientId
                     clientSecretField.text       = s.clientSecret
                 }
-                savedSnapshot = currentSnapshot()
+                savedSnapshot.set(currentSnapshot())
             }
         }
     }

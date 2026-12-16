@@ -100,7 +100,7 @@ class HmrcApiClient(
     private fun applyFraudPreventionHeaders(builder: HttpRequest.Builder, context: ClientContext) {
         val headers = fraudHeaders.buildHeaders(context)
 
-        logger.debug {
+        logger.info {
             val curlFlags = headers.entries.joinToString(" \\\n  ") { (name, value) ->
                 "-H \"$name: $value\""
             }

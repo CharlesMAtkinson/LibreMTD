@@ -70,8 +70,22 @@ class UserRepositoryTest {
         assertNotNull(user)
         assertEquals("alice", user!!.username)
         assertNull(user.hmrcAccessToken)
-        assertNull(user.hmrcRefreshToken)
         assertNull(user.tokenExpiry)
+    }
+
+    @Test
+    fun `an access token can be stored and cleared`() {
+        val id = UserRepository.createUser("alice", "Password1")!!.id
+
+        UserRepository.updateHMRCTokens(userId = id, accessToken = "access", expiresIn = 14400)
+        val stored = UserRepository.authenticate("alice", "Password1")!!
+        assertEquals("access", stored.hmrcAccessToken)
+        assertNotNull(stored.tokenExpiry)
+
+        UserRepository.clearHMRCTokens(id)
+        val cleared = UserRepository.authenticate("alice", "Password1")!!
+        assertNull(cleared.hmrcAccessToken)
+        assertNull(cleared.tokenExpiry)
     }
 
     @Test

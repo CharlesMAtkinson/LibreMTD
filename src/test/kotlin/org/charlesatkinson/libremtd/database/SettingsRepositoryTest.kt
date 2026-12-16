@@ -63,20 +63,21 @@ class SettingsRepositoryTest {
     }
 
     private fun sampleSettings(userId: Int = 1) = HmrcSettings(
-        userId            = userId,
-        clientId          = "client-abc",
-        clientSecret      = "secret-xyz",
-        nino              = "QQ123456C",
-        utr               = "1234567890",
-        businessIdUk      = "XBIS12345678901",
-        businessIdForeign = "XBIS98765432109",
-        fullName          = "Jane Taxpayer",
-        dateOfBirth       = "1980-01-01",
-        addressLine1      = "1 High Street",
-        addressLine2      = "",
-        addressLine3      = "Anytown",
-        postcode          = "AB1 2CD",
+        userId                    = userId,
+        clientId                  = "client-abc",
+        clientSecret              = "secret-xyz",
+        nino                      = "QQ123456C",
+        utr                       = "1234567890",
+        fullName                  = "Jane Taxpayer",
+        dateOfBirth               = "1980-01-01",
+        addressLine1              = "1 High Street",
+        addressLine2              = "",
+        addressLine3              = "Anytown",
+        postcode                  = "AB1 2CD",
+        ukPropertyBusinessId      = "XBIS12345678901",
+        foreignPropertyBusinessId = "XBIS98765432109",
     )
+
 
     @Test
     fun `save then load returns the same settings, including both business IDs`() {
@@ -91,27 +92,27 @@ class SettingsRepositoryTest {
     @Test
     fun `businessIdUk and businessIdForeign are stored independently and not confused with each other`() {
         val original = sampleSettings().copy(
-            businessIdUk      = "XBIS-UK-VALUE",
-            businessIdForeign = "XBIS-FOREIGN-VALUE",
+            ukPropertyBusinessId      = "XBIS-UK-VALUE",
+            foreignPropertyBusinessId = "XBIS-FOREIGN-VALUE",
         )
 
         repository.save(original)
         val loaded = repository.load(original.userId)
 
-        assertEquals("XBIS-UK-VALUE", loaded?.businessIdUk)
-        assertEquals("XBIS-FOREIGN-VALUE", loaded?.businessIdForeign)
+        assertEquals("XBIS-UK-VALUE", loaded?.ukPropertyBusinessId)
+        assertEquals("XBIS-FOREIGN-VALUE", loaded?.foreignPropertyBusinessId)
     }
 
     @Test
     fun `save overwrites a previous row for the same user, upsert semantics`() {
-        val first = sampleSettings().copy(businessIdUk = "OLD-UK-ID")
+        val first = sampleSettings().copy(ukPropertyBusinessId = "OLD-UK-ID")
         repository.save(first)
 
-        val updated = first.copy(businessIdUk = "NEW-UK-ID")
+        val updated = first.copy(ukPropertyBusinessId = "NEW-UK-ID")
         repository.save(updated)
 
         val loaded = repository.load(first.userId)
-        assertEquals("NEW-UK-ID", loaded?.businessIdUk)
+        assertEquals("NEW-UK-ID", loaded?.ukPropertyBusinessId)
     }
 
     @Test

@@ -32,9 +32,10 @@ data class ConnectionCheck(
 )
 
 /**
- * Verifies NINO is set, HMRC token is valid, optionally that a business ID
- * is set, and that an API client is available — in that order, matching the
- * order the four call sites in this package previously checked them in.
+ * Verifies NINO is set, HMRC token is valid, optionally that the UK business
+ * ID ([requireUkPropertyBusinessId]) or the foreign property business ID
+ * ([requireForeignPropertyBusinessId]) is set, and that an API client is available,
+ * in that order.
  *
  * On the first failed check, [onFailure] is called with a user-facing
  * message and this function returns null. [onFailure] is responsible for
@@ -44,25 +45,30 @@ suspend fun requireConnected(
     userId:              Int,
     settingsRepository:  SettingsRepository,
     getApiClient:        suspend () -> HmrcApiClient?,
-    requireBusinessId:   Boolean = false,
+    requireUkPropertyBusinessId:   Boolean = false,
+    requireForeignPropertyBusinessId: Boolean = false,
     onFailure:           (String) -> Unit,
 ): ConnectionCheck? {
     val settings = withContext(Dispatchers.IO) { settingsRepository.load(userId) }
 
     if (settings == null || settings.nino.isBlank()) {
-        onFailure("NINO not set — go to Settings")
+        onFailure("NINO not set – go to Settings")
         return null
     }
     if (!TokenStore.isConnected()) {
         onFailure("Not connected to HMRC")
         return null
     }
-    if (requireBusinessId && settings.businessIdUk.isBlank()) {
-        onFailure("Business ID not set — go to Settings")
+    if (requireUkPropertyBusinessId && settings.ukPropertyBusinessId.isBlank()) {
+        onFailure("UK property business ID not set – go to Settings")
+        return null
+    }
+    if (requireForeignPropertyBusinessId && settings.foreignPropertyBusinessId.isBlank()) {
+        onFailure("Foreign property business ID not set – go to Settings")
         return null
     }
     val client = getApiClient() ?: run {
-        onFailure("API client not configured — check Settings")
+        onFailure("API client not configured – check Settings")
         return null
     }
     return ConnectionCheck(settings, client)

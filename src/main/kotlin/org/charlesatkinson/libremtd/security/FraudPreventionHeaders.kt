@@ -18,16 +18,20 @@
 package org.charlesatkinson.libremtd.security
 
 import mu.KotlinLogging
+import org.charlesatkinson.libremtd.network.ClientContext
+import org.charlesatkinson.libremtd.network.ScreenInfo
+import org.charlesatkinson.libremtd.utils.AppPaths.deviceIdBackupFile
 import org.charlesatkinson.libremtd.utils.AppPaths.deviceIdFile
+import org.charlesatkinson.libremtd.utils.AppPaths.licenceIdBackupFile
 import org.charlesatkinson.libremtd.utils.AppPaths.licenceIdFile
 import org.charlesatkinson.libremtd.utils.Config
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.URLEncoder
 import java.nio.file.Files
 import java.nio.file.Paths
-import java.nio.file.StandardOpenOption.*
-import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
@@ -35,8 +39,6 @@ import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.*
-import kotlin.io.path.readText
-import org.charlesatkinson.libremtd.network.ClientContext
 
 /**
  * Generates fraud prevention headers required by HMRC Making Tax Digital API
@@ -92,6 +94,9 @@ class FraudPreventionHeaders {
      * header does not prevent the others from being generated - see
      * [attempt]. Callers that need to guarantee HMRC's required set is
      * complete should use [buildValidatedHeaders] instead.
+     *
+     * An optional header whose value cannot be found (the public IP, or the
+     * MAC addresses) is left out, never invented.
      */
     fun buildHeaders(context: ClientContext): Map<String, String> {
         val headers = mutableMapOf<String, String>()
@@ -122,7 +127,7 @@ class FraudPreventionHeaders {
             ?.let { headers["Gov-Client-Local-IPs-Timestamp"] = it }
 
         // Gov-Client-Screens (REQUIRED)
-        attempt("Gov-Client-Screens") { getScreenInfo() }
+        attempt("Gov-Client-Screens") { getScreenInfo(context) }
             ?.let { headers["Gov-Client-Screens"] = it }
 
         // Gov-Client-Window-Size (REQUIRED)
@@ -152,7 +157,8 @@ class FraudPreventionHeaders {
         attempt("Gov-Client-Public-IP") { getPublicIP() }
             ?.let { headers["Gov-Client-Public-IP"] = it }
 
-        // Gov-Client-MAC-Addresses (OPTIONAL but recommended)
+        // Gov-Client-MAC-Addresses (OPTIONAL but recommended). Left out when
+        // no address can be found.
         attempt("Gov-Client-MAC-Addresses") { getMACAddresses() }
             ?.let { headers["Gov-Client-MAC-Addresses"] = it }
 
@@ -195,40 +201,29 @@ class FraudPreventionHeaders {
         pairs.joinToString("&") { (key, value) -> "${percentEncode(key)}=${percentEncode(value)}" }
 
     /**
-     * Get or create DeviceId
+     * Gets the Device ID, which HMRC wants to identify the device, so it is
+     * shared by every Linux user of the computer: it is kept in
+     * AppPaths.deviceIdFile (in /var/tmp, readable by everyone), with a
+     * backup copy in the user's own data directory
+     * (AppPaths.deviceIdBackupFile). /var/tmp can be cleaned by
+     * systemd-tmpfiles, so if the shared file has gone, it is restored from
+     * the backup instead of a new ID being made. See [readOrCreatePersistentId].
+     *
+     * Only if neither location can be used is an ID derived from the machine.
      */
-    private fun getOrCreateDeviceId(): String {
-        // Try to read existing global ID
-        if (Files.exists(deviceIdFile) && Files.isReadable(deviceIdFile)) {
-            return deviceIdFile.readText().trim()
-        }
-
-        // Try to create global ID (first user wins)
-        if (!Files.exists(deviceIdFile)) {
-            try {
-                val newId = UUID.randomUUID().toString()
-                Files.writeString(
-                    deviceIdFile,
-                    newId,
-                    CREATE, WRITE
-                )
-                Files.setPosixFilePermissions(
-                    deviceIdFile,
-                    PosixFilePermissions.fromString("rw-r--r--")
-                )
-                return newId
-            } catch (e: Exception) {
-                // Fall through to derived ID
+    private fun getOrCreateDeviceId(): String =
+        readOrCreatePersistentId(deviceIdFile, deviceIdBackupFile)
+            ?: getDerivedDeviceId().also {
+                logger.warn { "Could not store a Device ID in either location; using one derived from the machine" }
             }
-        }
 
-        // Fallback: derive from machine properties
-        return getDerivedDeviceId()
-    }
-
+    /**
+     * Last resort for the Device ID. Deliberately leaves out the OS version,
+     * which includes the kernel version and so would change the "device"
+     * with every kernel update.
+     */
     private fun getDerivedDeviceId(): String {
         val osName = System.getProperty("os.name", "Unknown")
-        val osVersion = System.getProperty("os.version", "Unknown")
         val hostName = try {
             InetAddress.getLocalHost().hostName
         } catch (e: Exception) {
@@ -236,7 +231,7 @@ class FraudPreventionHeaders {
         }
 
         return UUID.nameUUIDFromBytes(
-            "$osName-$osVersion-$hostName".toByteArray()
+            "$osName-$hostName".toByteArray()
         ).toString()
     }
 
@@ -249,13 +244,21 @@ class FraudPreventionHeaders {
     }
 
     /**
-     * Gets timezone in format: UTC+/-HH:MM
+     * Gets the timezone of this device now, in the format UTC±hh:mm
      */
-    private fun getTimezone(): String {
-        val zone = ZoneId.systemDefault()
-        val now = ZonedDateTime.now(zone)
-        val offset = now.offset
-        return "UTC${offset}"
+    private fun getTimezone(): String =
+        formatUtcOffset(ZonedDateTime.now(ZoneId.systemDefault()).offset)
+
+    /**
+     * Formats [offset] as HMRC requires. ZoneOffset's own text is "Z" for a
+     * zero offset (the UK in winter), which would give the invalid "UTCZ",
+     * so the hours and minutes are written out here.
+     */
+    internal fun formatUtcOffset(offset: ZoneOffset): String {
+        val totalMinutes = offset.totalSeconds / 60
+        val sign         = if (totalMinutes < 0) "-" else "+"
+        val minutes      = kotlin.math.abs(totalMinutes)
+        return "UTC%s%02d:%02d".format(Locale.ROOT, sign, minutes / 60, minutes % 60)
     }
 
     /**
@@ -284,6 +287,9 @@ class FraudPreventionHeaders {
             ips.add(InetAddress.getLocalHost().hostAddress)
         }
 
+        if (ips.isEmpty()) {
+            logger.warn { "No local IP addresses found; reporting 127.0.0.1" }
+        }
         val result = if (ips.isEmpty()) listOf("127.0.0.1") else ips
         return result.joinToString(",") { percentEncode(it) }
     }
@@ -309,55 +315,83 @@ class FraudPreventionHeaders {
     }
 
     /**
-     * Gets MAC addresses of network interfaces, comma-separated. Each value
-     * is percent-encoded (the colons in "AA:BB:CC:..." are reserved
-     * characters); the comma separators themselves are left unencoded.
+     * Gets MAC addresses of network interfaces, comma-separated. Returns
+     * null, so that the header is left out, when no address is found: the
+     * header is optional, and sending an all-zero address would be a made-up
+     * value. See [formatMacAddresses].
      */
-    private fun getMACAddresses(): String {
-        val macs = mutableListOf<String>()
+    private fun getMACAddresses(): String? {
+        val macs = mutableListOf<ByteArray>()
 
         try {
             NetworkInterface.getNetworkInterfaces().asSequence()
                 .filter { !it.isLoopback && it.isUp }
                 .forEach { ni ->
-                    ni.hardwareAddress?.let { mac ->
-                        val macStr = mac.joinToString(":") {
-                            String.format("%02X", it)
-                        }
-                        macs.add(macStr)
-                    }
+                    ni.hardwareAddress
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let { macs.add(it) }
                 }
         } catch (e: Exception) {
             logger.error(e) { "Error getting MAC addresses" }
         }
 
-        val result = if (macs.isEmpty()) listOf("00:00:00:00:00:00") else macs
-        return result.joinToString(",") { percentEncode(it) }
+        if (macs.isEmpty()) {
+            logger.warn { "No MAC addresses found; Gov-Client-MAC-Addresses will not be sent" }
+        }
+        return formatMacAddresses(macs)
     }
 
     /**
-     * Gets screen information in format: width=X&height=Y&scaling-factor=Z&colour-depth=D
+     * Formats [macs] as "AA:BB:CC:DD:EE:FF" values, each percent-encoded (the
+     * colons are reserved characters) and comma-separated. Returns null if
+     * there are none.
      */
-    private fun getScreenInfo(): String {
-        val toolkit = java.awt.Toolkit.getDefaultToolkit()
-        val screenSize = toolkit.screenSize
-        val resolution = toolkit.screenResolution
-
-        // Calculate scaling factor
-        val scalingFactor = resolution / 96.0
-
-        // Assume 24-bit colour depth (standard for modern displays)
-        val colorDepth = 24
-
-        return "width=${screenSize.width}&height=${screenSize.height}" +
-                "&scaling-factor=${"%.2f".format(scalingFactor)}&colour-depth=$colorDepth"
+    internal fun formatMacAddresses(macs: List<ByteArray>): String? {
+        if (macs.isEmpty()) return null
+        return macs.joinToString(",") { mac ->
+            percentEncode(mac.joinToString(":") { String.format("%02X", it) })
+        }
     }
 
     /**
-     * Updates window size header (call this when window is resized)
+     * Gets Gov-Client-Screens: one "width=W&height=H&scaling-factor=S&colour-depth=D"
+     * structure for each screen, comma-separated. The screens come from
+     * [context], where MainWindow captured them on the JavaFX thread. If
+     * there are none, the default AWT screen is reported, with a scaling
+     * factor of 1 (AWT cannot say what the real factor is).
      */
-    fun updateWindowSizeHeader(width: Int, height: Int): String {
-        return "width=$width&height=$height"
+    private fun getScreenInfo(context: ClientContext): String {
+        if (context.screens.isNotEmpty()) return formatScreens(context.screens)
+
+        logger.warn { "No screen information in the client context; reporting the default AWT screen" }
+        val size = java.awt.Toolkit.getDefaultToolkit().screenSize
+        return formatScreens(listOf(ScreenInfo(size.width, size.height, 1.0)))
+    }
+
+    /**
+     * Formats [screens] as HMRC requires for Gov-Client-Screens: one
+     * key-value structure per screen, joined with commas. The colour depth is
+     * always 24: neither JavaFX nor AWT reports it reliably, and 24 bits is
+     * standard for modern displays.
+     */
+    internal fun formatScreens(screens: List<ScreenInfo>): String =
+        screens.joinToString(",") { screen ->
+            "width=${screen.width}&height=${screen.height}" +
+                    "&scaling-factor=${formatScalingFactor(screen.scalingFactor)}" +
+                    "&colour-depth=$COLOUR_DEPTH"
+        }
+
+    /**
+     * Formats a scaling factor to at most two decimal places without trailing
+     * zeros: 1.0 gives "1", 1.25 gives "1.25". A factor which is not a
+     * positive, finite number is reported as "1".
+     */
+    internal fun formatScalingFactor(factor: Double): String {
+        if (!factor.isFinite() || factor <= 0.0) return "1"
+        return BigDecimal.valueOf(factor)
+            .setScale(2, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+            .toPlainString()
     }
 
     /**
@@ -465,31 +499,22 @@ class FraudPreventionHeaders {
      * It doesn't represent a real software licence — it exists purely to
      * satisfy the header's technical requirement for a persistent hashed
      * value — but it's stable across runs on the same installation, which
-     * is the property HMRC's spec actually asks for.
+     * is the property HMRC's spec actually asks for. This is a workaround
+     * pending discussion with HMRC when applying for production approval.
      *
-     * The identifier is kept in AppPaths.licenceIdFile
-     * (/var/tmp/LibreMTD-licenceId), beside the device ID file.
+     * The identifier is kept as the Device ID is: in AppPaths.licenceIdFile
+     * (/var/tmp/LibreMTD-licenceId), with a backup in the user's data
+     * directory (AppPaths.licenceIdBackupFile).
      */
     private fun getVendorLicenseIds(): String =
         buildKeyValueHeader(Config.APP_NAME to sha256Hex(getOrCreatePseudoLicenceId()))
 
-    private fun getOrCreatePseudoLicenceId(): String {
-        if (Files.exists(licenceIdFile) && Files.isReadable(licenceIdFile)) {
-            return licenceIdFile.readText().trim()
-        }
-
-        return try {
-            val newId = UUID.randomUUID().toString()
-            Files.writeString(licenceIdFile, newId, CREATE, WRITE)
-            Files.setPosixFilePermissions(licenceIdFile, PosixFilePermissions.fromString("rw-r--r--"))
-            newId
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not persist pseudo-licence id; using a session-only value" }
-            // Falls back to a fresh UUID each call if we can't write to disk at all —
-            // not stable across runs, but still satisfies the header's format.
-            UUID.randomUUID().toString()
-        }
-    }
+    private fun getOrCreatePseudoLicenceId(): String =
+        readOrCreatePersistentId(licenceIdFile, licenceIdBackupFile)
+            ?: UUID.randomUUID().toString().also {
+                // Not stable across runs, but still satisfies the header's format.
+                logger.warn { "Could not persist pseudo-licence id; using a session-only value" }
+            }
 
     private fun sha256Hex(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
@@ -508,5 +533,9 @@ class FraudPreventionHeaders {
         }
 
         return true
+    }
+
+    private companion object {
+        const val COLOUR_DEPTH = 24
     }
 }

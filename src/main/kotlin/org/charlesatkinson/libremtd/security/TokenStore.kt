@@ -18,73 +18,140 @@
 package org.charlesatkinson.libremtd.security
 
 import mu.KotlinLogging
+import org.charlesatkinson.libremtd.database.User
 import org.charlesatkinson.libremtd.database.UserRepository
-import org.charlesatkinson.libremtd.security.OAuth2Handler
+import java.time.Duration
 import java.time.LocalDateTime
 
 private val logger = KotlinLogging.logger {}
 
 // ── Token storage ─────────────────────────────────────────────────────────────
 
+/**
+ * Holds the logged-in user's HMRC access token. There is no refresh token:
+ * LibreMTD discards it, so the user connects again when the access token
+ * expires.
+ *
+ * Two questions are answered separately. [isConnected] is whether an action
+ * may be started, which needs at least [START_MARGIN] left. [usableToken] is
+ * for a request of an action already running, which may use the token until
+ * it expires.
+ */
 object TokenStore {
-    private var accessToken:  String?        = null
-    private var refreshToken: String?        = null
-    private var expiresAt:    LocalDateTime? = null
+    /** An action may only be started if the token has at least this long left. */
+    val START_MARGIN: Duration = Duration.ofMinutes(5)
 
-    fun store(result: OAuth2Handler.OAuth2Result, userId: Int) {
-        accessToken  = result.accessToken
-        refreshToken = result.refreshToken
-        expiresAt    = LocalDateTime.now().plusSeconds(result.expiresIn.toLong())
+    private var ownerId:     Int?           = null
+    private var accessToken: String?        = null
+    private var expiresAt:   LocalDateTime? = null
+    private var logOutCount = 0L
+
+    /**
+     * Taken before a sign-in starts and given to [storeIfStillLoggedIn], so
+     * that a sign-in which finishes after a log out is thrown away.
+     */
+    @Synchronized
+    fun sessionTicket(): Long = logOutCount
+
+    /**
+     * Stores the token from a sign-in, in memory and in the database, unless
+     * a log out has happened since [ticket] was taken. Returns whether it was
+     * stored.
+     */
+    @Synchronized
+    fun storeIfStillLoggedIn(result: OAuth2Handler.OAuth2Result, userId: Int, ticket: Long): Boolean {
+        if (ticket != logOutCount) {
+            logger.info { "Sign-in finished after log out, so its token was not stored" }
+            return false
+        }
+        ownerId     = userId
+        accessToken = result.accessToken
+        expiresAt   = LocalDateTime.now().plusSeconds(result.expiresIn.toLong())
 
         UserRepository.updateHMRCTokens(
-            userId       = userId,
-            accessToken  = result.accessToken,
-            refreshToken = result.refreshToken ?: "",
-            expiresIn    = result.expiresIn,
+            userId      = userId,
+            accessToken = result.accessToken,
+            expiresIn   = result.expiresIn,
         )
-        logger.info { "Tokens stored for userId=$userId, expires at $expiresAt" }
-    }
-
-    fun getAccessToken():  String? = accessToken
-    fun getRefreshToken(): String? = refreshToken
-
-    fun isExpired(): Boolean {
-        val exp = expiresAt ?: return true
-        // Treat as expired 1 minute early to avoid edge cases
-        return LocalDateTime.now().isAfter(exp.minusMinutes(1))
+        logger.info { "Token stored for userId=$userId, expires at $expiresAt" }
+        return true
     }
 
     /**
-     * Single source of truth for "are we usably connected to HMRC right now".
-     * Used consistently by SettingsPane and ConnectionGuard so there is only
-     * one place that defines what "connected" means.
+     * At login: takes the user's stored token into memory if it has not
+     * expired, and otherwise deletes it from the database.
      */
-    fun isConnected(): Boolean = !isExpired() && getAccessToken() != null
+    @Synchronized
+    fun restoreFromLogin(user: User) {
+        val token  = user.hmrcAccessToken
+        val expiry = user.tokenExpiry
+        if (token != null && expiry != null && expiry.isAfter(LocalDateTime.now())) {
+            restore(user.id, token, expiry)
+        } else if (token != null || expiry != null) {
+            UserRepository.clearHMRCTokens(user.id)
+            logger.info { "Deleted an expired token for userId=${user.id}" }
+        }
+    }
 
+    /** Takes a token into memory, without touching the database. */
+    @Synchronized
+    fun restore(userId: Int, accessToken: String, expiresAt: LocalDateTime) {
+        this.ownerId     = userId
+        this.accessToken = accessToken
+        this.expiresAt   = expiresAt
+        logger.info { "Token restored, expires at $expiresAt" }
+    }
+
+    /** The token of [userId] if it has not expired, otherwise null. */
+    @Synchronized
+    fun usableToken(userId: Int): String? {
+        val expiry = expiresAt ?: return null
+        if (ownerId != userId || !LocalDateTime.now().isBefore(expiry)) return null
+        return accessToken
+    }
+
+    /**
+     * The time until which actions may be started, or null if none may be
+     * started now.
+     */
+    @Synchronized
+    fun connectedUntil(): LocalDateTime? {
+        val until = expiresAt?.minus(START_MARGIN) ?: return null
+        return until.takeIf { accessToken != null && LocalDateTime.now().isBefore(it) }
+    }
+
+    /**
+     * Single source of truth for "may an HMRC action be started now".
+     */
+    fun isConnected(): Boolean = connectedUntil() != null
+
+    /** Forgets the token, in memory and in the database. */
+    @Synchronized
     fun clear(userId: Int) {
-        accessToken  = null
-        refreshToken = null
-        expiresAt    = null
+        forget()
         UserRepository.clearHMRCTokens(userId)
-        logger.info { "Token store cleared from memory and database" }
+        logger.info { "Token cleared from memory and database" }
     }
 
+    /** Calls [clear] if the token held for [userId] has expired. */
+    @Synchronized
+    fun clearIfExpired(userId: Int) {
+        val expiry = expiresAt ?: return
+        if (ownerId == userId && !LocalDateTime.now().isBefore(expiry)) clear(userId)
+    }
+
+    /** For log out: forgets the token in memory, leaving the database alone. */
+    @Synchronized
     fun clearMemory() {
-        accessToken  = null
-        refreshToken = null
-        expiresAt    = null
-        logger.info { "Token store cleared from memory (not from database)" }
+        forget()
+        logOutCount++
+        logger.info { "Token cleared from memory (not from database)" }
     }
 
-    fun restore(
-        accessToken:  String,
-        refreshToken: String,
-        expiresAt:    LocalDateTime,
-    ) {
-        this.accessToken  = accessToken
-        this.refreshToken = refreshToken
-        this.expiresAt    = expiresAt
-        logger.info { "Token store restored from database, expires at $expiresAt" }
+    private fun forget() {
+        ownerId     = null
+        accessToken = null
+        expiresAt   = null
     }
 
     /**

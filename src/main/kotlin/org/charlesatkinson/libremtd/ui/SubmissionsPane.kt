@@ -66,7 +66,7 @@ class SubmissionsPane(
     private val obligationsSection = ObligationsSection(
         scope, userId, settingsRepository, getApiClient, getContext,
     )
-    private val submitSection = CumulativeSubmitSection(
+    private val submitSection = UkCumulativeSubmitSection(
         scope, userId, settingsRepository, getApiClient, getContext, onStatusChange,
         onSubmitted = { taxYear ->
             logger.info { "Submission succeeded — refreshing obligations" }

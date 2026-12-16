@@ -35,12 +35,11 @@ import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.*
 import org.charlesatkinson.libremtd.network.*
 import org.charlesatkinson.libremtd.ui.components.*
-import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.PendingHmrcWork
 
 private val logger = KotlinLogging.logger {}
 
-class CumulativeSubmitSection(
+class UkCumulativeSubmitSection(
     private val scope:              CoroutineScope,
     private val userId:             Int,
     private val settingsRepository: SettingsRepository,
@@ -93,7 +92,7 @@ class CumulativeSubmitSection(
         scope.launch {
             val connection = requireConnected(
                 userId, settingsRepository, getApiClient,
-                requireBusinessId = true,
+                requireUkPropertyBusinessId = true,
             ) { message ->
                 Platform.runLater {
                     submitBtn.isDisable = false
@@ -138,7 +137,7 @@ class CumulativeSubmitSection(
                 withContext(NonCancellable) {
                     val submitted = PropertyUkSubmissionClient(client).submitCumulative(
                         nino       = settings.nino,
-                        businessId = settings.businessIdUk,
+                        businessId = settings.ukPropertyBusinessId,
                         taxYear    = taxYear,
                         fromDate   = fromDate,
                         toDate     = toDate,

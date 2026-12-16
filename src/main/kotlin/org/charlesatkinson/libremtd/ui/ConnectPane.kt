@@ -147,10 +147,11 @@ class ConnectPane(
                 },
                 wrappingLabel(
                     // https://developer.service.hmrc.gov.uk/api-documentation/docs/authorisation/user-restricted-endpoints
-                    "LibreMTD uses OAuth 2.0 to connect securely to HMRC's Making Tax Digital APIs. " +
-                            "Your credentials are never stored.  An access token is valid for four hours. " +
-                            "For convenience it is kept in the database. " +
-                            "To remove a valid access token from the database, click the Disconnect button."
+                    "LibreMTD uses OAuth 2.0 to connect securely to HMRC's Making Tax Digital APIs.  " +
+                            "Your HMRC sign-in details are never stored.  A connection lasts about four hours, " +
+                            "after which you must connect again.  Until it expires, it is kept in LibreMTD's " +
+                            "database, so that it survives logging out and back in.  To remove it sooner, " +
+                            "click the Disconnect button."
                 ).apply {
                     isWrapText = true
                     styleClass.add("hint-label")
@@ -195,6 +196,9 @@ class ConnectPane(
             return
         }
 
+        // Taken now, so that a sign-in which outlasts a log out is discarded.
+        val ticket = TokenStore.sessionTicket()
+
         applyState()
         onMtdStatusChange(MtdConnectionStatus.Authenticating)
         onStatusChange(AUTHENTICATING_STATUS_TEXT)
@@ -224,7 +228,7 @@ class ConnectPane(
 
                 Platform.runLater {
                     if (result != null) {
-                        TokenStore.store(result, userId)
+                        if (!TokenStore.storeIfStillLoggedIn(result, userId, ticket)) return@runLater
                         onMtdStatusChange(MtdConnectionStatus.Connected)
                         onStatusChange("Connected to HMRC ✓")
                     } else {

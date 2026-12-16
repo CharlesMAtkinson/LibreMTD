@@ -42,6 +42,10 @@ import org.charlesatkinson.libremtd.ui.components.*
 import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.Config
 import org.charlesatkinson.libremtd.utils.PendingHmrcWork
+import org.charlesatkinson.libremtd.security.TokenStore
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 private val logger = KotlinLogging.logger {}
 
@@ -91,6 +95,45 @@ internal fun obligationsProblem(taxYear: String, obligations: List<Obligation>):
                 unfulfilled.joinToString("\n") { "  ${it.periodKey}" } +
                 "\n\nSubmit to HMRC for each open quarter before making your final declaration.",
     )
+}
+
+/** The connection must last this long from the click on Continue. */
+internal val FINAL_DECLARATION_MIN_CONNECTION: Duration = Duration.ofMinutes(30)
+
+/**
+ * Whether the HMRC connection is long enough for a final declaration, which
+ * has several steps, each refused once less than five minutes of the
+ * connection remain (see TokenStore). Null if it is. [until] is
+ * [TokenStore.connectedUntil], null if not connected. The same type as
+ * [obligationsProblem] is used, as it is shown the same way.
+ *
+ * Top-level and free of JavaFX so that it can be unit tested.
+ */
+internal fun connectionProblem(
+    until:    LocalDateTime?,
+    now:      LocalDateTime,
+    required: Duration,
+): ObligationsProblem? {
+    if (until != null && !now.plus(required).isAfter(until)) return null
+
+    val advice = "A final declaration has several steps, and LibreMTD cannot continue if the " +
+            "connection runs out part way.\n\n" +
+            "Choose HMRC > Connect, click Disconnect if it is offered, then Connect, and sign in " +
+            "to HMRC then restart the Final declaration."
+
+    return if (until == null) {
+        ObligationsProblem(
+            title   = "Declaration Cannot Proceed – Not Connected",
+            message = "LibreMTD is not connected to HMRC.\n\n$advice",
+        )
+    } else {
+        ObligationsProblem(
+            title   = "Declaration Cannot Proceed – Connection Too Short",
+            message = "Your HMRC connection lets LibreMTD start actions only until " +
+                    "${until.format(DateTimeFormatter.ofPattern("HH:mm"))}, which is less than " +
+                    "${required.toMinutes()} minutes from now.\n\n$advice",
+        )
+    }
 }
 
 /** Shown when HMRC has no adjustable summary for any type of property the user has. */
@@ -717,6 +760,16 @@ class FinalDeclarationSection(
                 styleClass.add("primary-action-button")
                 padding = Insets(8.0, 16.0, 8.0, 16.0)
                 setOnAction {
+                    // Checked first: with no connection the obligations table
+                    // is empty, and its message would mislead.
+                    val tooShort = connectionProblem(
+                        TokenStore.connectedUntil(), LocalDateTime.now(), FINAL_DECLARATION_MIN_CONNECTION,
+                    )
+                    if (tooShort != null) {
+                        Dialogs.showError(tooShort.message, title = tooShort.title)
+                        return@setOnAction
+                    }
+
                     // Read at the moment of the click, so it reflects the
                     // obligations table as it is now, not as it was when this
                     // screen was built.
@@ -1245,7 +1298,7 @@ class FinalDeclarationSection(
                     if (hasUk) withContext(Dispatchers.IO) {
                         bsasClient.triggerBsas(
                             nino           = settings.nino,
-                            businessId     = settings.businessIdUk,
+                            businessId     = settings.ukPropertyBusinessId,
                             typeOfBusiness = BSAS_TYPE_UK,
                             taxYear        = taxYear,
                             context        = context,
@@ -1257,7 +1310,7 @@ class FinalDeclarationSection(
                     if (hasForeign) withContext(Dispatchers.IO) {
                         bsasClient.triggerBsas(
                             nino           = settings.nino,
-                            businessId     = settings.businessIdForeign,
+                            businessId     = settings.foreignPropertyBusinessId,
                             typeOfBusiness = BSAS_TYPE_FOREIGN,
                             taxYear        = taxYear,
                             context        = context,

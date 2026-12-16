@@ -89,7 +89,7 @@ class ForeignCumulativeSubmitSection(
         scope.launch {
             val connection = requireConnected(
                 userId, settingsRepository, getApiClient,
-                requireBusinessId = true,
+                requireForeignPropertyBusinessId = true,
             ) { message ->
                 Platform.runLater {
                     submitBtn.isDisable = false
@@ -166,7 +166,7 @@ class ForeignCumulativeSubmitSection(
                         withContext(NonCancellable) {
                             val submitted = PropertyForeignSubmissionClient(client).submitCumulative(
                                 nino            = settings.nino,
-                                businessId      = settings.businessIdForeign,
+                                businessId      = settings.foreignPropertyBusinessId,
                                 taxYear         = taxYear,
                                 fromDate        = fromDate,
                                 toDate          = toDate,

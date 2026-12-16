@@ -124,4 +124,19 @@ class DatabaseSchemaTest {
             Database.close()
         }
     }
+
+    @Test
+    fun `no column is created for an HMRC refresh token`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("schema-test.db")
+
+        Database.init(file)
+        try {
+            val columns = columnsOf(file, "libremtd_users")
+
+            assertTrue("hmrc_access_token" in columns, columns.toString())
+            assertTrue("hmrc_refresh_token" !in columns, columns.toString())
+        } finally {
+            Database.close()
+        }
+    }
 }

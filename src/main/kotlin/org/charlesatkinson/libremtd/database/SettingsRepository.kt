@@ -39,19 +39,19 @@ class SettingsRepository {
                 .singleOrNull()
                 ?.let { row ->
                     HmrcSettings(
-                        userId            = row[HmrcSettingsTable.userId],
-                        clientId          = row[HmrcSettingsTable.clientId],
-                        clientSecret      = row[HmrcSettingsTable.clientSecret],
-                        fullName          = row[HmrcSettingsTable.fullName],
-                        dateOfBirth       = row[HmrcSettingsTable.dateOfBirth],
-                        addressLine1      = row[HmrcSettingsTable.addressLine1],
-                        addressLine2      = row[HmrcSettingsTable.addressLine2],
-                        addressLine3      = row[HmrcSettingsTable.addressLine3],
-                        postcode          = row[HmrcSettingsTable.postcode],
-                        nino              = row[HmrcSettingsTable.nino],
-                        utr               = row[HmrcSettingsTable.utr],
-                        businessIdUk      = row[HmrcSettingsTable.businessIdUk],
-                        businessIdForeign = row[HmrcSettingsTable.businessIdForeign],
+                        userId                    = row[HmrcSettingsTable.userId],
+                        clientId                  = row[HmrcSettingsTable.clientId],
+                        clientSecret              = row[HmrcSettingsTable.clientSecret],
+                        nino                      = row[HmrcSettingsTable.nino],
+                        utr                       = row[HmrcSettingsTable.utr],
+                        fullName                  = row[HmrcSettingsTable.fullName],
+                        dateOfBirth               = row[HmrcSettingsTable.dateOfBirth],
+                        addressLine1              = row[HmrcSettingsTable.addressLine1],
+                        addressLine2              = row[HmrcSettingsTable.addressLine2],
+                        addressLine3              = row[HmrcSettingsTable.addressLine3],
+                        postcode                  = row[HmrcSettingsTable.postcode],
+                        ukPropertyBusinessId      = row[HmrcSettingsTable.ukPropertyBusinessId],
+                        foreignPropertyBusinessId = row[HmrcSettingsTable.foreignPropertyBusinessId],
                     )
                 }
         }
@@ -72,8 +72,8 @@ class SettingsRepository {
                 it[postcode]          = settings.postcode
                 it[nino]              = settings.nino
                 it[utr]               = settings.utr
-                it[businessIdUk]      = settings.businessIdUk
-                it[businessIdForeign] = settings.businessIdForeign
+                it[ukPropertyBusinessId]      = settings.ukPropertyBusinessId
+                it[foreignPropertyBusinessId] = settings.foreignPropertyBusinessId
                 it[updatedAt]         = LocalDateTime.now().toString()
             }
         }

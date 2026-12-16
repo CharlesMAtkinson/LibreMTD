@@ -17,13 +17,21 @@
 
 package org.charlesatkinson.libremtd.ui
 
+import javafx.animation.Animation
+import javafx.animation.KeyFrame
+import javafx.animation.Timeline
 import javafx.application.Platform
 import javafx.beans.binding.Bindings
+import javafx.collections.ListChangeListener
+import javafx.event.ActionEvent
+import javafx.event.EventHandler
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.control.*
 import javafx.scene.layout.*
+import javafx.stage.Screen
 import javafx.stage.Stage
+import javafx.util.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +40,7 @@ import org.charlesatkinson.libremtd.database.SettingsRepository
 import org.charlesatkinson.libremtd.database.User
 import org.charlesatkinson.libremtd.network.ClientContext
 import org.charlesatkinson.libremtd.network.HmrcApiClient
+import org.charlesatkinson.libremtd.network.ScreenInfo
 import org.charlesatkinson.libremtd.security.AuthorisationWindow
 import org.charlesatkinson.libremtd.security.FraudPreventionHeaders
 import org.charlesatkinson.libremtd.security.OAuth2Handler
@@ -46,6 +55,9 @@ import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.ui.components.UiTheme
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 import javafx.scene.control.MenuItem
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 private val logger = KotlinLogging.logger {}
 
@@ -54,7 +66,7 @@ enum class MtdConnectionStatus {
 }
 
 /**
- * [label] is the full descriptive text — used for the status bar ("Viewing: ...")
+ * [label] is the full descriptive text – used for the status bar ("Viewing: ...")
  * and anywhere else a fully-qualified destination name is needed.
  * [navLabel] is the short text shown on the sidebar button itself, where the
  * enclosing section header (INCOME / EXPENSES / PROPERTIES / etc.) already
@@ -97,11 +109,17 @@ internal fun navigationStatusText(dest: NavDestination, authorising: Boolean): S
     if (dest == NavDestination.HmrcConnect && authorising) AUTHENTICATING_STATUS_TEXT
     else "Viewing: ${dest.label}"
 
+private val UNTIL_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
+
+/** The status bar indicator while connected to HMRC. */
+internal fun connectedStatusText(until: LocalDateTime?): String =
+    if (until == null) "● Connected" else "● Connected until ${until.format(UNTIL_FORMAT)}"
+
 /**
  * The panes which list entries from the database. They load their entries
  * once, when built, and are then cached, so anything which changes entries
  * behind their backs (currently only a spreadsheet import) must discard
- * them — see [discardCachedPanes] — so that the next visit builds them
+ * them – see [discardCachedPanes] – so that the next visit builds them
  * afresh from the database.
  */
 internal val ENTRY_DESTINATIONS = setOf(
@@ -144,30 +162,30 @@ internal fun <D> discardCachedPanes(
 
 /**
  * Resolves the pane to show for [dest]: builds a fresh pane for
- * destinations in [uncached], otherwise reuses a pane from [cache] —
+ * destinations in [uncached], otherwise reuses a pane from [cache] –
  * building and caching it on first visit.
  *
  * When a pane is reused from [cache] (i.e. this is NOT its first visit)
  * and it is a [RefreshableRoot], [RefreshableRoot.refresh] is called so
- * that data which may have changed since the pane was originally built —
- * for example, HMRC periods fetched later from a different pane — is
+ * that data which may have changed since the pane was originally built –
+ * for example, HMRC periods fetched later from a different pane – is
  * picked up. A freshly built pane is deliberately not also refreshed
  * immediately, since its own construction already loaded whatever data
  * existed at that moment; refreshing it again straight away would be
  * redundant.
  *
  * This fixes the bug where, e.g., IncomePropertyUkPane's PeriodSelector
- * only ever loaded periods once, at first visit — visiting Submissions
+ * only ever loaded periods once, at first visit – visiting Submissions
  * afterwards (which fetches and persists periods from HMRC) had no way to
  * reach an already-cached IncomePropertyUkPane, so it kept showing
  * "No periods yet" even once periods genuinely existed. Previously the
  * only refresh trigger for cached panes was [MainWindow.notifyConnected],
  * which only fires once, right at the moment of a successful HMRC
- * connection — not on every later visit.
+ * connection – not on every later visit.
  *
  * Extracted as a standalone, generically-typed function (rather than
  * inlined in [MainWindow.navigateTo]) so it can be unit tested without a
- * live JavaFX Stage/Scene — see MainWindowPaneResolutionTest.
+ * live JavaFX Stage/Scene – see MainWindowPaneResolutionTest.
  */
 internal fun <D> resolvePane(
     dest:     D,
@@ -208,7 +226,6 @@ class MainWindow(
     }
 
     private var currentNav: NavDestination = NavDestination.Dashboard
-    private var lastUpdateTime: Long = 0L
 
     private val statusLabel    = wrappingLabel("Ready")
     private val mtdStatusLabel = wrappingLabel("● Disconnected").apply {
@@ -221,6 +238,15 @@ class MainWindow(
 
     private val fraudPrevention = FraudPreventionHeaders()
     private var apiClient: HmrcApiClient? = null
+
+    // The screens of the device, for Gov-Client-Screens. JavaFX's Screen must
+    // be read on the JavaFX thread, but currentClientContext() can be called
+    // from other threads, so the screens are copied here, on the JavaFX
+    // thread, at start-up and again whenever the set of screens changes.
+    @Volatile
+    private var screenSnapshot: List<ScreenInfo> = emptyList()
+
+    private val screensListener = ListChangeListener<Screen> { refreshScreenSnapshot() }
 
     // Pane cache: built once, reused on subsequent visits.
     // Destinations in UNCACHED_DESTINATIONS are excluded and rebuilt every time.
@@ -241,6 +267,14 @@ class MainWindow(
         shouldContinue     = { !loggedOut },
         onFound            = { findings -> declarationsFound(findings) },
     )
+
+    // What the status bar indicator shows. JavaFX thread only.
+    private var mtdStatus = initialMtdStatus
+
+    // Notices that the connection has run out: see checkConnection.
+    private val connectionWatch = Timeline(
+        KeyFrame(Duration.seconds(15.0), EventHandler<ActionEvent> { checkConnection() }),
+    ).apply { cycleCount = Animation.INDEFINITE }
 
     private suspend fun ensureApiClient(): HmrcApiClient? {
         apiClient?.let { return it }
@@ -268,12 +302,31 @@ class MainWindow(
     }
 
     init {
+        refreshScreenSnapshot()
+        Screen.getScreens().addListener(screensListener)
+
         buildUI()
+        connectionWatch.play()
 
         // A login which restored valid tokens is already connected to HMRC,
         // so ConnectPane will not report a connection for it.
         if (initialMtdStatus == MtdConnectionStatus.Connected) {
             declarationSweep.start()
+        }
+    }
+
+    /**
+     * Copies the device's screens into [screenSnapshot]. Width and height
+     * are in the logical pixels JavaFX reports, and the scaling factor is
+     * JavaFX's output scale for the screen. JavaFX thread only.
+     */
+    private fun refreshScreenSnapshot() {
+        screenSnapshot = Screen.getScreens().map { screen ->
+            ScreenInfo(
+                width         = screen.bounds.width.roundToInt(),
+                height        = screen.bounds.height.roundToInt(),
+                scalingFactor = screen.outputScaleX,
+            )
         }
     }
 
@@ -439,7 +492,7 @@ class MainWindow(
             setStatus(navigationStatusText(dest, AuthorisationWindow.isActive()))
         } catch (e: Exception) {
             logger.error(e) { "Failed to build pane for $dest" }
-            setStatus("Error opening ${dest.label} — see log")
+            setStatus("Error opening ${dest.label} – see log")
         }
     }
 
@@ -502,6 +555,8 @@ class MainWindow(
             scope               = scope,
             userId              = user.id,
             settingsRepository  = settingsRepository,
+            getApiClient        = { ensureApiClient() },
+            getContext          = { currentClientContext() },
             onStatusChange      = { msg -> setStatus(msg) },
             onPropertiesChanged = { discardCachedPanes(paneCache, PROPERTY_DEPENDENT_DESTINATIONS) },
         ).root
@@ -514,6 +569,8 @@ class MainWindow(
             scope              = scope,
             userId             = user.id,
             settingsRepository = settingsRepository,
+            getApiClient       = { ensureApiClient() },
+            getContext         = { currentClientContext() },
             onStatusChange     = { msg -> setStatus(msg) },
             onSettingsSaved    = {
                 apiClient = null
@@ -542,13 +599,13 @@ class MainWindow(
     /**
      * Called when ConnectPane signals a successful HMRC connection. Calls
      * refresh() on every cached pane that needs to reload data not known
-     * at construction time — periods and obligations, chiefly — regardless
+     * at construction time – periods and obligations, chiefly – regardless
      * of which pane it is, by looking for the shared RefreshableRoot
      * wrapper rather than checking each destination by name. It also starts
      * a sweep for final declarations which HMRC has and LibreMTD has no
      * record of.
      *
-     * This complements — rather than duplicates — the refresh that
+     * This complements – rather than duplicates – the refresh that
      * [resolvePane] now performs on every revisit to an already-cached
      * pane: this one covers panes that were already cached BEFORE the
      * connection succeeded (so they can pick up newly-available data
@@ -587,12 +644,26 @@ class MainWindow(
         Platform.runLater { statusLabel.text = message }
     }
 
+    /**
+     * Deletes an expired token, and changes the status bar from Connected
+     * once no more HMRC actions may be started.
+     */
+    private fun checkConnection() {
+        TokenStore.clearIfExpired(user.id)
+        if (mtdStatus == MtdConnectionStatus.Connected && !TokenStore.isConnected()) {
+            updateMtdStatus(MtdConnectionStatus.Disconnected)
+            // The Connect pane is rebuilt, so that it offers Connect again.
+            if (currentNav == NavDestination.HmrcConnect) navigateTo(currentNav)
+        }
+    }
+
     fun updateMtdStatus(status: MtdConnectionStatus) {
         Platform.runLater {
+            mtdStatus = status
             mtdStatusLabel.text = when (status) {
                 MtdConnectionStatus.Disconnected   -> "● Disconnected"
                 MtdConnectionStatus.Authenticating -> "◌ Authenticating…"
-                MtdConnectionStatus.Connected      -> "● Connected"
+                MtdConnectionStatus.Connected      -> connectedStatusText(TokenStore.connectedUntil())
                 MtdConnectionStatus.Error          -> "● Error"
             }
             mtdStatusLabel.styleClass.removeIf { it.startsWith("mtd-status-") }
@@ -621,28 +692,25 @@ class MainWindow(
      */
     private fun performLogOut() {
         loggedOut = true
+        connectionWatch.stop()
+        Screen.getScreens().removeListener(screensListener)
         TokenStore.clearMemory()
         apiClient = null
         paneCache.clear()
         onLogOut()
     }
 
-    private fun setupWindowSizeListeners() {
-        val updateHeader = {
-            val now = System.currentTimeMillis()
-            if (now - lastUpdateTime > 300) {
-                lastUpdateTime = now
-                val ctx = currentClientContext()
-                fraudPrevention.updateWindowSizeHeader(ctx.windowWidth, ctx.windowHeight)
-            }
-        }
-        stage.widthProperty().addListener  { _, _, _ -> updateHeader() }
-        stage.heightProperty().addListener { _, _, _ -> updateHeader() }
-        updateHeader()
-    }
-
+    /**
+     * The facts about the client which the fraud prevention headers need.
+     * Safe to call from any thread: the screens come from [screenSnapshot],
+     * not from JavaFX directly.
+     */
     fun currentClientContext(): ClientContext =
-        ClientContext(windowWidth = stage.width.toInt(), windowHeight = stage.height.toInt())
+        ClientContext(
+            windowWidth  = stage.width.toInt(),
+            windowHeight = stage.height.toInt(),
+            screens      = screenSnapshot,
+        )
 
     private fun currentThemeMenuItemColor(): javafx.scene.paint.Color = when (prefs.theme) {
         UiTheme.GREEN -> javafx.scene.paint.Color.web("#1a2e22")

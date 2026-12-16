@@ -19,6 +19,7 @@ package org.charlesatkinson.libremtd.ui
 
 import javafx.beans.binding.Bindings
 import javafx.beans.property.SimpleBooleanProperty
+import javafx.application.Platform
 import javafx.beans.value.ObservableBooleanValue
 import javafx.event.ActionEvent
 import javafx.geometry.Insets
@@ -37,8 +38,8 @@ import kotlinx.coroutines.withContext
 import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.ExpensePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.ExpensePropertyUkRepository
-import org.charlesatkinson.libremtd.database.ForeignPropertyElection
 import org.charlesatkinson.libremtd.database.ForeignPropertyElectionRepository
+import org.charlesatkinson.libremtd.database.HmrcSettings
 import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.Property
@@ -51,9 +52,6 @@ import org.charlesatkinson.libremtd.network.ClientContext
 import org.charlesatkinson.libremtd.network.ForeignPropertyClient
 import org.charlesatkinson.libremtd.network.ForeignPropertyEndReason
 import org.charlesatkinson.libremtd.network.HmrcApiClient
-import org.charlesatkinson.libremtd.security.FraudPreventionHeaders
-import org.charlesatkinson.libremtd.security.OAuth2Handler
-import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.ui.components.Dialogs
 import org.charlesatkinson.libremtd.ui.components.Dialogs.applyAppIcons
 import org.charlesatkinson.libremtd.ui.components.TaxYearSelector
@@ -117,6 +115,16 @@ internal fun notRecordedMessage(what: String, error: String?): String =
 private data class ForeignPropertyEndDetails(
     val endDate: String,
     val endReason: ForeignPropertyEndReason,
+)
+
+/**
+ * What one HMRC action needs: the saved settings, the shared API client, and
+ * the window size at the moment the user asked for the action.
+ */
+private data class HmrcSession(
+    val settings: HmrcSettings,
+    val client:   HmrcApiClient,
+    val context:  ClientContext,
 )
 
 /** Result of the "Edit property" dialogue for UK properties – see [PropertiesPane.promptForUkEdit]. */
@@ -194,6 +202,11 @@ internal suspend fun <T> callHmrcAndRecord(
     }
 
 /**
+ * @param getApiClient        The API client shared with the rest of the
+ *                            application, or null if there are no saved
+ *                            HMRC credentials.
+ * @param getContext          The window size, for the fraud prevention
+ *                            headers. Called on the JavaFX thread.
  * @param onPropertiesChanged Called on the JavaFX thread after every reload
  *                            which follows a change to a property (add, edit,
  *                            end, delete, register with HMRC, FTCR), so the
@@ -205,6 +218,8 @@ class PropertiesPane(
     private val scope: CoroutineScope,
     private val userId: Int,
     private val settingsRepository: SettingsRepository,
+    private val getApiClient: suspend () -> HmrcApiClient?,
+    private val getContext: () -> ClientContext,
     private val onStatusChange: (String) -> Unit,
     private val onPropertiesChanged: () -> Unit = {},
 ) {
@@ -243,10 +258,10 @@ class PropertiesPane(
     private lateinit var ftcrRow: HBox
     private lateinit var addBtn: Button
 
-    // True while a registration with HMRC is in flight. Part of the
-    // Register with HMRC button's disabled binding, which cannot be set
-    // directly.
-    private val registering = SimpleBooleanProperty(false)
+    // True while an action which calls HMRC (add foreign, register, rename,
+    // end) is running. The buttons which start one, and Delete for foreign
+    // properties, are disabled meanwhile. JavaFX thread only.
+    private val hmrcBusy = SimpleBooleanProperty(false)
 
     init {
         root = buildUI()
@@ -307,6 +322,8 @@ class PropertiesPane(
             styleClass.add("primary-action-button")
             setOnAction { handleAdd() }
         }
+        // Adding a UK property is local, so it is never held up.
+        addBtn.disableProperty().bind(hmrcBusy.and(foreignRadio.selectedProperty()))
 
         val typeLabel = Label("Property type:").apply { minWidth = Region.USE_PREF_SIZE }
         addressLabel = Label("Address:").apply { minWidth = Region.USE_PREF_SIZE }
@@ -471,26 +488,8 @@ class PropertiesPane(
      *  LibreMTD-supported tax year, so a live connection and business ID
      *  are always required to add one – there is no local-only path. */
     private fun addForeignPropertyViaHmrc(address: String, country: String, taxYear: String, ftcr: Boolean) {
-        addBtn.isDisable = true
-        scope.launch(Dispatchers.IO) {
-            val settings = requireConnectedSettingsOrShowError()
-            if (settings == null) {
-                withContext(Dispatchers.JavaFx) { addBtn.isDisable = false }
-                return@launch
-            }
-
-            val prefs = org.charlesatkinson.libremtd.ui.components.UiPreferences(userId)
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs        = prefs,
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
+        launchHmrcAction(requireForeignBusinessId = true) { session ->
+            val (settings, client, context) = session
 
             // Set as soon as HMRC has answered, so that if the local
             // recording then fails the message can name the HMRC property.
@@ -501,11 +500,11 @@ class PropertiesPane(
                 call  = {
                     ForeignPropertyClient(client).create(
                         nino         = settings.nino,
-                        businessId   = settings.businessIdForeign,
+                        businessId   = settings.foreignPropertyBusinessId,
                         taxYear      = taxYear,
                         propertyName = address,
                         countryCode  = country,
-                        context      = ClientContext(800, 600),
+                        context      = context,
                         testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
                     )
                 },
@@ -521,7 +520,6 @@ class PropertiesPane(
             )
 
             withContext(Dispatchers.JavaFx) {
-                addBtn.isDisable = false
                 when (outcome) {
                     is CallOutcome.Succeeded -> {
                         loadProperties()
@@ -676,22 +674,7 @@ class PropertiesPane(
             return
         }
 
-        scope.launch(Dispatchers.IO) {
-            val settings = requireConnectedSettingsOrShowError() ?: return@launch
-
-            val prefs = org.charlesatkinson.libremtd.ui.components.UiPreferences(userId)
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs        = prefs,
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
-
+        launchHmrcAction { (settings, client, context) ->
             val outcome = callHmrcAndRecord(
                 label = "Renaming a foreign property with HMRC",
                 call  = {
@@ -700,7 +683,7 @@ class PropertiesPane(
                         propertyId   = selected.hmrcPropertyId!!,
                         taxYear      = taxYear,
                         propertyName = edited.address,
-                        context      = ClientContext(800, 600),
+                        context      = context,
                         testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
                     )
                 },
@@ -783,32 +766,9 @@ class PropertiesPane(
      * way, e.g. a direct sqlite3 edit or a future import feature.
      */
     private fun handleRegisterWithHmrc(selected: Property) {
-        registering.set(true)
-        scope.launch(Dispatchers.IO) {
-            val settings = requireConnectedSettingsOrShowError()
-            if (settings == null) {
-                withContext(Dispatchers.JavaFx) { registering.set(false) }
-                return@launch
-            }
-
+        launchHmrcAction(requireForeignBusinessId = true) { (settings, client, context) ->
             val taxYear = withContext(Dispatchers.JavaFx) { promptForRegistrationTaxYear() }
-            if (taxYear == null) {
-                withContext(Dispatchers.JavaFx) { registering.set(false) }
-                return@launch
-            }
-
-            val prefs = org.charlesatkinson.libremtd.ui.components.UiPreferences(userId)
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs        = prefs,
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
+                ?: return@launchHmrcAction
 
             var hmrcPropertyId: String? = null
 
@@ -817,11 +777,11 @@ class PropertiesPane(
                 call  = {
                     ForeignPropertyClient(client).create(
                         nino         = settings.nino,
-                        businessId   = settings.businessIdForeign,
+                        businessId   = settings.foreignPropertyBusinessId,
                         taxYear      = taxYear,
                         propertyName = selected.address,
                         countryCode  = selected.countryCode ?: "",
-                        context      = ClientContext(800, 600),
+                        context      = context,
                         testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
                     )
                 },
@@ -832,7 +792,6 @@ class PropertiesPane(
             )
 
             withContext(Dispatchers.JavaFx) {
-                registering.set(false)
                 when (outcome) {
                     is CallOutcome.Succeeded -> {
                         loadProperties()
@@ -913,7 +872,7 @@ class PropertiesPane(
 
     private fun ftcrSummaryFor(property: Property): String {
         val years = openTaxYearsFor(property)
-        if (years.isEmpty()) return "—"
+        if (years.isEmpty()) return "–"
         return years.joinToString(" · ") { year ->
             val election = ForeignPropertyElectionRepository.current(property.id, year)
             val mark = when (election?.foreignTaxCreditRelief) {
@@ -1017,33 +976,41 @@ class PropertiesPane(
         }
     }
 
-    // ── Shared HMRC connection check ───────────────────────────────────────
+    // ── Shared HMRC action ─────────────────────────────────────────────────
 
-    private suspend fun requireConnectedSettingsOrShowError() =
-        settingsRepository.load(userId).let { settings ->
-            when {
-                settings == null || settings.businessIdForeign.isBlank() || settings.nino.isBlank() -> {
-                    withContext(Dispatchers.JavaFx) {
-                        Dialogs.showError(
-                            "Not connected to HMRC.\n\nGo to Settings and fetch your foreign " +
-                                    "property business ID first.",
-                            title = "Not connected",
-                        )
-                    }
-                    null
-                }
-                TokenStore.isExpired() || TokenStore.getAccessToken() == null -> {
-                    withContext(Dispatchers.JavaFx) {
-                        Dialogs.showError(
-                            "Not connected to HMRC.\n\nConnect via HMRC Connect first.",
-                            title = "Not connected",
-                        )
-                    }
-                    null
-                }
-                else -> settings
+    /**
+     * Runs [action], which calls HMRC, on a background thread, after checking
+     * that HMRC can be called (see [requireConnected]). If it cannot, the
+     * reason is shown and [action] is not run.
+     *
+     * Must be called on the JavaFX thread. Does nothing if another HMRC
+     * action of this pane is still running.
+     */
+    private fun launchHmrcAction(
+        requireForeignBusinessId: Boolean = false,
+        action: suspend (HmrcSession) -> Unit,
+    ) {
+        if (hmrcBusy.get()) return
+        hmrcBusy.set(true)
+        val context = getContext()
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val connection = requireConnected(
+                    userId                   = userId,
+                    settingsRepository       = settingsRepository,
+                    getApiClient             = getApiClient,
+                    requireForeignPropertyBusinessId = requireForeignBusinessId,
+                ) { message ->
+                    Platform.runLater { Dialogs.showError(message, title = "Cannot contact HMRC") }
+                } ?: return@launch
+
+                action(HmrcSession(connection.settings, connection.client, context))
+            } finally {
+                Platform.runLater { hmrcBusy.set(false) }
             }
         }
+    }
 
     // ── Tables ──────────────────────────────────────────────────────────
 
@@ -1182,7 +1149,7 @@ class PropertiesPane(
     private fun buildEditForeignButton(table: TableView<Property>, onEdited: () -> Unit): Button {
         return Button("Edit…").apply {
             styleClass.add("secondary-action-button")
-            bindDisabledUnlessUsable(this, table)
+            bindDisabledUnlessUsable(this, table, also = hmrcBusy)
             setOnAction {
                 val selected = table.selectionModel.selectedItem ?: return@setOnAction
                 handleEditForeign(selected, onEdited)
@@ -1241,7 +1208,7 @@ class PropertiesPane(
         // property is the only action here that moves the property forward.
         val registerHmrcBtn = Button("Register with HMRC").apply {
             styleClass.add("primary-action-button")
-            bindDisabledUnlessUsable(this, table, also = registering, usable = ::canRegisterWithHmrc)
+            bindDisabledUnlessUsable(this, table, also = hmrcBusy, usable = ::canRegisterWithHmrc)
             setOnAction {
                 val selected = table.selectionModel.selectedItem ?: return@setOnAction
                 handleRegisterWithHmrc(selected)
@@ -1258,8 +1225,8 @@ class PropertiesPane(
         }
 
         val editBtn   = buildEditForeignButton(table) { loadProperties() }
-        val endBtn    = buildEndButton(table) { loadProperties() }
-        val deleteBtn = buildDeleteButton(table) { loadProperties() }
+        val endBtn    = buildEndButton(table, also = hmrcBusy) { loadProperties() }
+        val deleteBtn = buildDeleteButton(table, also = hmrcBusy) { loadProperties() }
 
         return VBox(8.0).apply {
             padding = Insets(12.0, 16.0, 12.0, 16.0)
@@ -1284,10 +1251,14 @@ class PropertiesPane(
      * The "End letting…" button. Disabled until a row is selected, and
      * for a property which has already ended (see [canEndLetting]).
      */
-    private fun buildEndButton(table: TableView<Property>, onEnded: () -> Unit): Button {
+    private fun buildEndButton(
+        table:   TableView<Property>,
+        also:    ObservableBooleanValue? = null,
+        onEnded: () -> Unit,
+    ): Button {
         return Button("End letting…").apply {
             styleClass.add("danger-action-button")
-            bindDisabledUnlessUsable(this, table, usable = ::canEndLetting)
+            bindDisabledUnlessUsable(this, table, also = also, usable = ::canEndLetting)
             setOnAction {
                 // Disabled unless a property which can be ended is
                 // selected, so this null check is only a safeguard.
@@ -1342,24 +1313,9 @@ class PropertiesPane(
             return
         }
 
-        scope.launch(Dispatchers.IO) {
-            val settings = requireConnectedSettingsOrShowError() ?: return@launch
-
+        launchHmrcAction { (settings, client, context) ->
             val endDetails = withContext(Dispatchers.JavaFx) { promptForEndDetails(selected.address) }
-            if (endDetails == null) return@launch
-
-            val prefs = org.charlesatkinson.libremtd.ui.components.UiPreferences(userId)
-            val client = HmrcApiClient(
-                libreMtdUserId = userId,
-                isSandbox      = Config.hmrcSandbox,
-                oauth2Handler  = OAuth2Handler(
-                    clientId     = settings.clientId,
-                    clientSecret = settings.clientSecret,
-                    isSandbox    = Config.hmrcSandbox,
-                    prefs        = prefs,
-                ),
-                fraudHeaders   = FraudPreventionHeaders(),
-            )
+                ?: return@launchHmrcAction
 
             val outcome = callHmrcAndRecord(
                 label = "Ending a foreign property with HMRC",
@@ -1371,7 +1327,7 @@ class PropertiesPane(
                         propertyName = selected.address,
                         endDate      = endDetails.endDate,
                         endReason    = endDetails.endReason,
-                        context      = ClientContext(800, 600),
+                        context      = context,
                         testScenario = if (Config.hmrcSandbox) "STATEFUL" else null,
                     )
                 },
@@ -1470,19 +1426,26 @@ class PropertiesPane(
      *
      * The button is always a danger button. While it is disabled the shared
      * disabled style in the theme files paints it flat grey, so there is no
-     * need to add and remove a style class as the state changes. Its state
-     * is set directly rather than bound, because it depends on a database
-     * read made on a background thread.
+     * need to add and remove a style class as the state changes.
      *
      * The check needs a database read, so it is done asynchronously on
      * selection change; [checkToken] guards against a stale check landing
      * after the user has since selected something else.
      */
-    private fun buildDeleteButton(table: TableView<Property>, onDeleted: () -> Unit): Button {
+    private fun buildDeleteButton(
+        table:     TableView<Property>,
+        also:      ObservableBooleanValue? = null,
+        onDeleted: () -> Unit,
+    ): Button {
         val button = Button("Delete").apply {
             styleClass.add("danger-action-button")
-            isDisable = true
         }
+
+        // Set by the check below. The button is also disabled while [also]
+        // is true.
+        val deletableSelected = SimpleBooleanProperty(false)
+        val unavailable = deletableSelected.not()
+        button.disableProperty().bind(if (also != null) unavailable.or(also) else unavailable)
 
         var checkToken = 0
 
@@ -1493,7 +1456,7 @@ class PropertiesPane(
             // Disabled while we check (and for good if nothing is selected),
             // so a "deletable" state carried over from the previous
             // selection is never shown against the new one.
-            button.isDisable = true
+            deletableSelected.set(false)
             if (selected == null) return@addListener
 
             scope.launch(Dispatchers.IO) {
@@ -1502,7 +1465,7 @@ class PropertiesPane(
                     // Selection may have changed again while the check was
                     // running – ignore a result that's no longer current.
                     if (thisToken != checkToken) return@withContext
-                    button.isDisable = !deletable
+                    deletableSelected.set(deletable)
                 }
             }
         }

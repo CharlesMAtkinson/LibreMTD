@@ -40,6 +40,6 @@
     </root>
 
     <!-- Set DEBUG, INFO, WARN or ERROR as required -->
-    <logger name="org.charlesatkinson.libremtd.network.HmrcApiClient" level="INFO"/>
+    <logger name="org.charlesatkinson.libremtd.network.HmrcApiClient" level="DEBUG"/>
 
 </configuration>

@@ -31,7 +31,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import mu.KotlinLogging
-import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.utils.AppPaths
 import org.charlesatkinson.libremtd.utils.Config
@@ -79,7 +78,6 @@ class OAuth2Handler(
     @Serializable
     data class TokenResponse(
         @SerialName("access_token")  val accessToken:  String,
-        @SerialName("refresh_token") val refreshToken: String? = null,
         @SerialName("expires_in")    val expiresIn:    Int,
         @SerialName("token_type")    val tokenType:    String,
         @SerialName("scope")         val scope:        String? = null,
@@ -87,7 +85,6 @@ class OAuth2Handler(
 
     data class OAuth2Result(
         val accessToken:  String,
-        val refreshToken: String?,
         val expiresIn:    Int,
         val scope:        String?,
     )
@@ -97,7 +94,8 @@ class OAuth2Handler(
     /**
      * Initiates the OAuth2 authorisation flow using PKCE.
      * Opens an embedded browser window for the user to authenticate with HMRC,
-     * then exchanges the returned authorisation code for access and refresh tokens.
+     * then exchanges the returned authorisation code for an access token. The
+     * refresh token which HMRC also sends is discarded.
      * Times out after 5 minutes if the user neither completes nor cancels the flow.
      *
      * The caller must already hold AuthorisationWindow (tryBegin, on the
@@ -137,54 +135,10 @@ class OAuth2Handler(
     }
 
     /**
-     * Returns a valid access token, refreshing automatically if expired.
-     * Returns null if no token is available or refresh fails.
+     * Returns the user's access token, or null if there is none or it has
+     * expired. It is never refreshed: the user must connect again.
      */
-    suspend fun getValidToken(userId: Int): String? {
-        if (!TokenStore.isExpired()) return TokenStore.getAccessToken()
-
-        logger.info { "Access token expired — attempting refresh" }
-        val refreshToken = TokenStore.getRefreshToken() ?: run {
-            logger.error { "No refresh token available" }
-            return null
-        }
-
-        val result = refreshAccessToken(refreshToken) ?: run {
-            logger.error { "Token refresh failed" }
-            TokenStore.clear(userId)
-            return null
-        }
-
-        TokenStore.store(result, userId)
-        return result.accessToken
-    }
-
-    /**
-     * Refreshes an expired access token using the stored refresh token.
-     */
-    suspend fun refreshAccessToken(refreshToken: String): OAuth2Result? =
-        withContext(Dispatchers.IO) {
-            try {
-                val requestBody = formBody(
-                    "grant_type"    to "refresh_token",
-                    "refresh_token" to refreshToken,
-                    "client_id"     to clientId,
-                    "client_secret" to clientSecret,
-                )
-
-                val response = post(tokenUrl, requestBody)
-
-                if (response.statusCode() == 200) {
-                    json.decodeFromString<TokenResponse>(response.body()).toResult()
-                } else {
-                    logger.error { "Token refresh failed: ${response.statusCode()} — ${response.body()}" }
-                    null
-                }
-            } catch (e: Exception) {
-                logger.error(e) { "Token refresh failed" }
-                null
-            }
-        }
+    fun getValidToken(userId: Int): String? = TokenStore.usableToken(userId)
 
     // ── PKCE ─────────────────────────────────────────────────────────────────
 
@@ -445,7 +399,6 @@ class OAuth2Handler(
 
     private fun TokenResponse.toResult() = OAuth2Result(
         accessToken  = accessToken,
-        refreshToken = refreshToken,
         expiresIn    = expiresIn,
         scope        = scope,
     )

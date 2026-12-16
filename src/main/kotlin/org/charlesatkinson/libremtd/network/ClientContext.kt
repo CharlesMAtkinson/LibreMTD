@@ -17,7 +17,28 @@
 
 package org.charlesatkinson.libremtd.network
 
+/**
+ * One screen of the device, as the desktop reports it: [width] and [height]
+ * in the logical pixels the operating system presents to applications, and
+ * the [scalingFactor] (1.0 for a standard screen, 2.0 for a high-density
+ * screen, and so on). Used for Gov-Client-Screens.
+ */
+data class ScreenInfo(
+    val width: Int,
+    val height: Int,
+    val scalingFactor: Double,
+)
+
+/**
+ * Facts about the client which can only be read on the JavaFX thread, so
+ * they are captured by MainWindow and passed to whoever builds the fraud
+ * prevention headers.
+ *
+ * [screens] is empty if the screens are not known, in which case the headers
+ * fall back to the default AWT screen.
+ */
 data class ClientContext(
     val windowWidth: Int,
-    val windowHeight: Int
+    val windowHeight: Int,
+    val screens: List<ScreenInfo> = emptyList(),
 )
