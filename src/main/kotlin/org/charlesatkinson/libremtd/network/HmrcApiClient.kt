@@ -36,8 +36,9 @@ import java.time.Duration
 private val logger = KotlinLogging.logger {}
 
 /**
- * How a POST to HMRC ended, for callers which must know whether HMRC could
- * have received it (see [HmrcApiClient.postForOutcome]).
+ * How a POST or PUT to HMRC ended, for callers which must know whether HMRC
+ * could have received it (see [HmrcApiClient.postForOutcome] and
+ * [HmrcApiClient.putForOutcome]).
  */
 sealed class HmrcPostResult {
     /**
@@ -72,8 +73,8 @@ class HmrcApiClient(
 
     /**
      * Builds a request URI from [path] and [params], URL-encoding each
-     * parameter name and value. Shared by get, post and put so there is
-     * exactly one place that knows how to combine baseUrl + path + query.
+     * parameter name and value. Shared by all the request methods so there
+     * is exactly one place that knows how to combine baseUrl + path + query.
      */
     private fun buildUri(path: String, params: Map<String, String>): URI {
         val query = if (params.isEmpty()) ""
@@ -177,23 +178,13 @@ class HmrcApiClient(
         version: String = "8.0",
         extraHeaders: Map<String, String> = emptyMap(),
     ): HttpResponse<String>? =
-        when (val outcome = postForOutcome(path, body, params, context, version, extraHeaders)) {
-            is HmrcPostResult.Responded -> outcome.response
-            is HmrcPostResult.NotSent, is HmrcPostResult.Unknown -> null
-        }
+        responseOf(postForOutcome(path, body, params, context, version, extraHeaders))
 
     /**
      * Makes an authenticated POST request to the HMRC API, and says how it
      * ended in a way which separates "HMRC cannot have this" from "HMRC may
      * have this": see [HmrcPostResult]. Never throws, except to propagate a
      * coroutine cancellation.
-     *
-     * While the HTTP exchange runs, an unnamed entry is held in
-     * [PendingHmrcWork.shared]. This is a backstop: callers which submit
-     * something to HMRC should also wrap the call and the local recording
-     * which follows it in a named entry, but a caller which forgets is
-     * still covered while the request is in flight. The cost is that the
-     * trigger calls, which are also POSTs, count as pending too.
      */
     suspend fun postForOutcome(
         path:    String,
@@ -202,12 +193,66 @@ class HmrcApiClient(
         context: ClientContext,
         version: String = "8.0",
         extraHeaders: Map<String, String> = emptyMap(),
+    ): HmrcPostResult =
+        sendForOutcome("POST", path, body, params, context, version, extraHeaders, setOf(200, 201, 202, 204))
+
+    /**
+     * Makes an authenticated PUT request to the HMRC API, and returns the
+     * response, or null if there is none. A caller which must know whether
+     * HMRC could have received the request uses [putForOutcome].
+     */
+    suspend fun put(
+        path:    String,
+        body:    String,
+        // When params was added it was not used by any caller
+        params:  Map<String, String> = emptyMap(),
+        context: ClientContext,
+        version: String = "6.0",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): HttpResponse<String>? =
+        responseOf(putForOutcome(path, body, params, context, version, extraHeaders))
+
+    /** As [postForOutcome], for a PUT. */
+    suspend fun putForOutcome(
+        path:    String,
+        body:    String,
+        params:  Map<String, String> = emptyMap(),
+        context: ClientContext,
+        version: String = "6.0",
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): HmrcPostResult =
+        sendForOutcome("PUT", path, body, params, context, version, extraHeaders, setOf(204))
+
+    private fun responseOf(outcome: HmrcPostResult): HttpResponse<String>? = when (outcome) {
+        is HmrcPostResult.Responded -> outcome.response
+        is HmrcPostResult.NotSent, is HmrcPostResult.Unknown -> null
+    }
+
+    /**
+     * The POST and PUT exchange.
+     *
+     * While the HTTP exchange runs, an unnamed entry is held in
+     * [PendingHmrcWork.shared]. This is a backstop: callers which submit
+     * something to HMRC should also wrap the call and the local recording
+     * which follows it in a named entry, but a caller which forgets is
+     * still covered while the request is in flight. The cost is that the
+     * trigger calls, which are also POSTs, count as pending too.
+     */
+    private suspend fun sendForOutcome(
+        method:       String,
+        path:         String,
+        body:         String,
+        params:       Map<String, String>,
+        context:      ClientContext,
+        version:      String,
+        extraHeaders: Map<String, String>,
+        successCodes: Set<Int>,
     ): HmrcPostResult = withContext(Dispatchers.IO) {
         // Everything which can fail before anything is sent. A failure here
         // means HMRC cannot have the request.
         val request: HttpRequest = try {
             val token = oauth2Handler.getValidToken(libreMtdUserId) ?: run {
-                logger.error { "No valid token available for POST $path" }
+                logger.error { "No valid token available for $method $path" }
                 return@withContext HmrcPostResult.NotSent("No valid HMRC token is available.")
             }
 
@@ -218,8 +263,8 @@ class HmrcApiClient(
                 .header("Authorization", "Bearer $token")
                 .header("Accept",        "application/vnd.hmrc.$version+json")
                 .header("Content-Type",  "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-            logger.info { "POST request to: $uri with version $version" }
+                .method(method, HttpRequest.BodyPublishers.ofString(body))
+            logger.info { "$method request to: $uri with version $version" }
 
             applyFraudPreventionHeaders(builder, context)
 
@@ -231,79 +276,27 @@ class HmrcApiClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.error(e) { "POST $path could not be prepared, so nothing was sent" }
+            logger.error(e) { "$method $path could not be prepared, so nothing was sent" }
             return@withContext HmrcPostResult.NotSent("The request could not be prepared: ${e.message}", e)
         }
 
         try {
-            // The next statement was uncommented when testing
+            // The next statements are uncommented when testing
             // if (path.endsWith("/final-declaration")) throw java.io.IOException("test")
+            // if (path.contains("/cumulative/")) throw java.io.IOException("test")
             val response = PendingHmrcWork.shared.track(null) {
                 httpClient.send(request, HttpResponse.BodyHandlers.ofString())
             }
-            logger.info { "POST $path → ${response.statusCode()}" }
-            if (response.statusCode() !in listOf(200, 201, 202, 204)) {
-                logger.warn { "POST $path non-success body: ${response.body()}" }
+            logger.info { "$method $path → ${response.statusCode()}" }
+            if (response.statusCode() !in successCodes) {
+                logger.warn { "$method $path non-success body: ${response.body()}" }
             }
-            ResponseStatusNullOr504.record("POST", path, body = body, statusCode = response.statusCode())
+            ResponseStatusNullOr504.record(method, path, body = body, statusCode = response.statusCode())
             HmrcPostResult.Responded(response)
         } catch (e: Exception) {
-            logger.error(e) { "POST $path failed" }
-            ResponseStatusNullOr504.record("POST", path, body = body, statusCode = null)
+            logger.error(e) { "$method $path failed" }
+            ResponseStatusNullOr504.record(method, path, body = body, statusCode = null)
             HmrcPostResult.Unknown(e)
-        }
-    }
-
-    /**
-     * Makes an authenticated PUT request to the HMRC API. Held in
-     * [PendingHmrcWork.shared] while the HTTP exchange runs, as for
-     * [postForOutcome].
-     */
-    suspend fun put(
-        path:    String,
-        body:    String,
-        // When params was added it was not used by any caller
-        params:  Map<String, String> = emptyMap(),
-        context: ClientContext,
-        version: String = "6.0",
-        extraHeaders: Map<String, String> = emptyMap(),
-    ): HttpResponse<String>? = withContext(Dispatchers.IO) {
-        val token = oauth2Handler.getValidToken(libreMtdUserId) ?: run {
-            logger.error { "No valid token available for PUT $path" }
-            return@withContext null
-        }
-
-        val uri = buildUri(path, params)
-
-        val builder = HttpRequest.newBuilder()
-            .uri(uri)
-            .header("Authorization", "Bearer $token")
-            .header("Accept",        "application/vnd.hmrc.$version+json")
-            .header("Content-Type",  "application/json")
-            .PUT(HttpRequest.BodyPublishers.ofString(body))
-        logger.info { "PUT request to: $uri with version $version" }
-
-        // Add fraud prevention headers
-        applyFraudPreventionHeaders(builder, context)
-
-        extraHeaders.forEach { (name, value) ->
-            builder.header(name, value)
-        }
-
-        try {
-            val response = PendingHmrcWork.shared.track(null) {
-                httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-            }
-            logger.info { "PUT $path → ${response.statusCode()}" }
-            if (response.statusCode() != 204) {
-                logger.warn { "PUT $path non-success body: ${response.body()}" }
-            }
-            ResponseStatusNullOr504.record("PUT", path, body = body, statusCode = response.statusCode())
-            response
-        } catch (e: Exception) {
-            logger.error(e) { "PUT $path failed" }
-            ResponseStatusNullOr504.record("PUT", path, body = body, statusCode = null)
-            null
         }
     }
 }

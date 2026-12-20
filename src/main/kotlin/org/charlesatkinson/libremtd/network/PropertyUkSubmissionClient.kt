@@ -17,8 +17,6 @@
 
 package org.charlesatkinson.libremtd.network
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import mu.KotlinLogging
@@ -60,15 +58,36 @@ data class UkPropertyExpensesBody(
     val residentialFinancialCostsCarriedForward: Double? = null,
 )
 
-data class SubmissionResult(
-    val success:    Boolean,
-    val statusCode: Int,
-    val message:    String,
+/** A cumulative submission which has been built but not yet sent. */
+data class CumulativeRequest(
+    val path: String,
+    val body: String,
 )
+
+/** What to tell the user when HMRC refuses a cumulative submission with a 4xx. */
+internal fun cumulativeRefusalMessage(statusCode: Int, body: String): String = when (statusCode) {
+    400 -> {
+        val message = try {
+            json.decodeFromString<HmrcErrorBody>(body).message ?: body
+        } catch (e: Exception) {
+            body
+        }
+        "Invalid request: $message"
+    }
+    401  -> "Unauthorised – reconnect to HMRC"
+    403  -> "Forbidden – check your credentials"
+    404  -> "Not found – check the log for details"
+    422  -> "Unprocessable: $body"
+    else -> "HMRC refused the submission: $body"
+}
 
 class PropertyUkSubmissionClient(private val apiClient: HmrcApiClient) {
 
-    suspend fun submitCumulative(
+    /**
+     * Builds a cumulative UK property period summary, without sending it, so
+     * that the caller can record exactly what is about to be sent.
+     */
+    fun buildCumulative(
         nino:       String,
         businessId: String,
         taxYear:    String,
@@ -76,46 +95,30 @@ class PropertyUkSubmissionClient(private val apiClient: HmrcApiClient) {
         toDate:     String,
         income:     UkPropertyIncomeBody?,
         expenses:   UkPropertyExpensesBody?,
-        context:    ClientContext,
-    ): SubmissionResult = withContext(Dispatchers.IO) {
-        val path = "/individuals/business/property/uk/$nino/$businessId/cumulative/$taxYear"
+    ): CumulativeRequest = CumulativeRequest(
+        path = "/individuals/business/property/uk/$nino/$businessId/cumulative/$taxYear",
+        body = json.encodeToString(
+            UkPropertyCumulativeRequest(
+                fromDate   = fromDate,
+                toDate     = toDate,
+                ukProperty = UkPropertyBody(
+                    income   = income,
+                    expenses = expenses,
+                ),
+            )
+        ),
+    )
 
-        val requestBody = UkPropertyCumulativeRequest(
-            fromDate   = fromDate,
-            toDate     = toDate,
-            ukProperty = UkPropertyBody(
-                income   = income,
-                expenses = expenses,
-            ),
-        )
-
-        val bodyJson = json.encodeToString(requestBody)
-        logger.info { "Submitting cumulative property update to $path" }
-        logger.info { "Request body: $bodyJson" }
-
-        val response = apiClient.put(
-            path    = path,
-            body    = bodyJson,
+    /** Sends [request] with PUT, which replaces any previous submission for the tax year. */
+    suspend fun send(request: CumulativeRequest, context: ClientContext): HmrcPostResult {
+        logger.info { "Submitting cumulative property update to ${request.path}" }
+        logger.info { "Request body: ${request.body}" }
+        return apiClient.putForOutcome(
+            // For testing a refusal, use: path = request.path + "x",
+            path    = request.path,
+            body    = request.body,
             context = context,
             version = "6.0",
         )
-
-        if (response == null) {
-            return@withContext SubmissionResult(
-                success    = false,
-                statusCode = 0,
-                message    = "Network error — no response received",
-            )
-        }
-
-        when (response.statusCode()) {
-            204  -> SubmissionResult(true,  204, "Submission accepted by HMRC ✓")
-            400  -> SubmissionResult(false, 400, "Invalid request: ${response.body()}")
-            401  -> SubmissionResult(false, 401, "Unauthorised — reconnect to HMRC")
-            403  -> SubmissionResult(false, 403, "Forbidden — check your credentials")
-            404  -> SubmissionResult(false, 404, "Not found — check the log for details")
-            422  -> SubmissionResult(false, 422, "Unprocessable: ${response.body()}")
-            else -> SubmissionResult(false, response.statusCode(), "Unexpected response: ${response.body()}")
-        }
     }
 }

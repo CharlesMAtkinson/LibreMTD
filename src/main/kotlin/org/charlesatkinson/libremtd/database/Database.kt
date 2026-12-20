@@ -21,7 +21,6 @@ import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.tables.ExpensePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.ExpensePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.ForeignPropertyElections
-import org.charlesatkinson.libremtd.database.tables.ForeignPropertySubmissionElections
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.IncomePropertyUkEntries
@@ -57,7 +56,6 @@ object Database {
                 ExpensePropertyForeignEntries,
                 ExpensePropertyUkEntries,
                 ForeignPropertyElections,
-                ForeignPropertySubmissionElections,
                 HmrcSettingsTable,
                 IncomeDividendEntries,
                 IncomeDividendForeignEntries,

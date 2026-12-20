@@ -19,6 +19,7 @@
 
 package org.charlesatkinson.libremtd.database
 
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -30,9 +31,9 @@ import java.sql.DriverManager
 /**
  * Runs the real Database.init against a new temporary file and reads the
  * table names and column names straight from SQLite with plain JDBC, so it
- * checks what the application really creates. It guards against the removed
- * allowances feature and the removed periods feature coming back by accident,
- * and pins the shape of the status column of the submissions table.
+ * checks what the application really creates. It guards against removed
+ * features coming back by accident, and pins the shape of the status and
+ * request_body columns of the submissions table.
  */
 class DatabaseSchemaTest {
 
@@ -110,6 +111,20 @@ class DatabaseSchemaTest {
     }
 
     @Test
+    fun `init creates no submission elections table`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("schema-test.db")
+
+        Database.init(file)
+        try {
+            val tables = tablesOf(file)
+
+            assertFalse("foreign_property_submission_elections" in tables, tables.toString())
+        } finally {
+            Database.close()
+        }
+    }
+
+    @Test
     fun `submissions has a status column which must always be given a value`(@TempDir tempDir: Path) {
         val file = tempDir.resolve("schema-test.db")
 
@@ -120,6 +135,21 @@ class DatabaseSchemaTest {
             assertNotNull(status, "submissions has no status column")
             assertTrue(status!!.notNull, "the status column must be NOT NULL")
             assertNull(status.default, "the status column must have no default, so a forgotten status fails loudly")
+        } finally {
+            Database.close()
+        }
+    }
+
+    @Test
+    fun `submissions has a request_body column which may be empty`(@TempDir tempDir: Path) {
+        val file = tempDir.resolve("schema-test.db")
+
+        Database.init(file)
+        try {
+            val body = columnInfoOf(file, "submissions").firstOrNull { it.name == "request_body" }
+
+            assertNotNull(body, "submissions has no request_body column")
+            assertFalse(body!!.notNull, "final declarations and old rows have no request body")
         } finally {
             Database.close()
         }

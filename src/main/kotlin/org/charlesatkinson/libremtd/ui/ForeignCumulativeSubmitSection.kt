@@ -28,14 +28,12 @@ import javafx.scene.layout.HBox
 import javafx.scene.layout.VBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mu.KotlinLogging
 import org.charlesatkinson.libremtd.database.*
 import org.charlesatkinson.libremtd.network.*
 import org.charlesatkinson.libremtd.ui.components.*
-import org.charlesatkinson.libremtd.utils.PendingHmrcWork
 
 private val logger = KotlinLogging.logger {}
 
@@ -63,7 +61,7 @@ class ForeignCumulativeSubmitSection(
         }
 
         return buildSection(
-            title    = "Submit Foreign Property to HMRC — $taxYear",
+            title    = "Submit Foreign Property to HMRC – $taxYear",
             infoText = normalizeText(
                 """
                     Submits your year-to-date foreign property income and expenses to HMRC,
@@ -98,7 +96,7 @@ class ForeignCumulativeSubmitSection(
                     onStatusChange(message)
                 }
             } ?: return@launch
-            val (settings, client) = connection
+            val (settings, apiClient) = connection
 
             val toDate = latestEndedQuarterDate(taxYear)
             if (toDate == null) {
@@ -119,7 +117,7 @@ class ForeignCumulativeSubmitSection(
                 is BuildResult.Blocked -> {
                     Platform.runLater {
                         submitBtn.isDisable = false
-                        statusLabel.text    = "Cannot submit — see details"
+                        statusLabel.text    = "Cannot submit – see details"
                         statusLabel.setStatusStyle("status-error")
                         onStatusChange("Foreign submission blocked")
                         Dialogs.showError(
@@ -127,7 +125,6 @@ class ForeignCumulativeSubmitSection(
                             title = "Cannot submit foreign property",
                         )
                     }
-                    return@launch
                 }
                 is BuildResult.Nothing -> {
                     Platform.runLater {
@@ -136,7 +133,6 @@ class ForeignCumulativeSubmitSection(
                         statusLabel.setStatusStyle("status-warning")
                         onStatusChange("No foreign property entries for this period")
                     }
-                    return@launch
                 }
                 is BuildResult.Items -> {
                     logger.info {
@@ -144,87 +140,34 @@ class ForeignCumulativeSubmitSection(
                                 "properties=${buildResult.items.size}"
                     }
 
-                    // TODO CONFIRM: does HmrcSettings carry a distinct foreign
-                    // property business ID, separate from settings.businessId
-                    // (which is used for the UK property submission)? UK and
-                    // foreign property are normally separate MTD income
-                    // sources, each with their own businessId. Using
-                    // settings.businessId here as a placeholder — replace
-                    // with the correct field once confirmed.
-                    //
-                    // The submission and the local record of it are one piece
-                    // of work as far as quitting is concerned: see
-                    // PendingHmrcWork. NonCancellable, so that if the
-                    // application is shutting down the record is still made
-                    // once HMRC has answered. Nothing in here waits for the
-                    // JavaFX thread.
-                    //
-                    // If HMRC accepted the submission but the record could not
-                    // be made, the failure is returned (not thrown) so that it
-                    // can be shown to the user once this work has been released.
-                    val (result, recordError) = PendingHmrcWork.shared.track("Foreign property submission for $taxYear") {
-                        withContext(NonCancellable) {
-                            val submitted = PropertyForeignSubmissionClient(client).submitCumulative(
-                                nino            = settings.nino,
-                                businessId      = settings.foreignPropertyBusinessId,
-                                taxYear         = taxYear,
-                                fromDate        = fromDate,
-                                toDate          = toDate,
-                                foreignProperty = buildResult.items,
-                                context         = getContext(),
-                            )
+                    val client  = PropertyForeignSubmissionClient(apiClient)
+                    val request = client.buildCumulative(
+                        nino            = settings.nino,
+                        businessId      = settings.foreignPropertyBusinessId,
+                        taxYear         = taxYear,
+                        fromDate        = fromDate,
+                        toDate          = toDate,
+                        foreignProperty = buildResult.items,
+                    )
 
-                            var failure: Exception? = null
-                            if (submitted.success) {
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        SubmissionRepository.record(
-                                            userId         = userId,
-                                            taxYear        = taxYear,
-                                            submissionType = "cumulative-foreign",
-                                            hmrcResponse   = submitted.statusCode.toString(),
-                                        )
-                                    }
-                                } catch (e: Exception) {
-                                    logger.error(e) { "HMRC accepted the foreign property submission for $taxYear but recording it failed" }
-                                    failure = e
-                                }
-                            }
-                            submitted to failure
-                        }
-                    }
+                    val outcome = recordAndSendCumulative(
+                        userId         = userId,
+                        taxYear        = taxYear,
+                        submissionType = SubmissionRepository.CUMULATIVE_FOREIGN,
+                        requestBody    = request.body,
+                        workLabel      = "Foreign property submission for $taxYear",
+                        send           = { client.send(request, getContext()) },
+                    )
 
-                    if (result.success) {
+                    if (outcome is CumulativeOutcome.Accepted || outcome is CumulativeOutcome.AcceptedNotRecorded) {
                         logger.info { "Foreign submission succeeded" }
                         onSubmitted(taxYear)
                     }
 
                     Platform.runLater {
-                        submitBtn.isDisable = false
-                        when {
-                            result.success && recordError != null -> {
-                                statusLabel.text = "Accepted by HMRC, but not recorded locally"
-                                statusLabel.setStatusStyle("status-warning")
-                                onStatusChange("Foreign property submission accepted by HMRC, but not recorded locally")
-                                Dialogs.showError(
-                                    notRecordedMessage("the foreign property submission for $taxYear", recordError.message) +
-                                            "\n\nYour submission is safe with HMRC. Submitting again is also safe, " +
-                                            "because a new submission replaces the earlier one for each property.",
-                                    title = "Submission not recorded",
-                                )
-                            }
-                            result.success -> {
-                                statusLabel.text = result.message
-                                statusLabel.setStatusStyle("status-success")
-                                onStatusChange(result.message)
-                            }
-                            else -> {
-                                statusLabel.text = "Failed (HTTP ${result.statusCode})"
-                                statusLabel.setStatusStyle("status-error")
-                                onStatusChange("Foreign submission failed — HTTP ${result.statusCode}")
-                                Dialogs.showError(result.message, title = "Submission Failed — HTTP ${result.statusCode}")
-                            }
-                        }
+                        showCumulativeOutcome(
+                            outcome, "foreign property", taxYear, submitBtn, statusLabel, onStatusChange,
+                        )
                     }
                 }
             }
@@ -270,7 +213,7 @@ class ForeignCumulativeSubmitSection(
 
             val hmrcPropertyId = property.hmrcPropertyId
             if (hmrcPropertyId == null) {
-                errors += "${property.address}: not registered with HMRC yet — cannot include in a " +
+                errors += "${property.address}: not registered with HMRC yet – cannot include in a " +
                         "$taxYear submission (register the property with HMRC first)."
                 continue
             }
@@ -279,7 +222,7 @@ class ForeignCumulativeSubmitSection(
                 val election = ForeignPropertyElectionRepository.currentOrRollForward(property.id, taxYear)
                 if (election == null) {
                     errors += "${property.address}: Foreign Tax Credit Relief has not been set for " +
-                            "$taxYear — set it before submitting."
+                            "$taxYear – set it before submitting."
                     null
                 } else {
                     fun sum(dbKey: String) =

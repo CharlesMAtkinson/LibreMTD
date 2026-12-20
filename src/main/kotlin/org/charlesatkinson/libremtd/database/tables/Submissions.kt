@@ -28,12 +28,19 @@ object Submissions : Table("submissions") {
     val hmrcResponse   = text("hmrc_response")
 
     /**
-     * Either "accepted" (a completed submission) or "pending" (a final
-     * declaration which was about to be sent, and whose outcome is not
-     * known). Every insert must state it: see the STATUS_ constants in
+     * Either "accepted" (a completed submission) or "pending" (a submission
+     * which was about to be sent, and whose outcome is not known). Every
+     * insert must state it: see the STATUS_ constants in
      * SubmissionRepository.
      */
     val status         = text("status")
+
+    /**
+     * The JSON sent to HMRC by a cumulative submission, exactly as sent.
+     * Null for a final declaration, and for rows made before this column
+     * existed.
+     */
+    val requestBody    = text("request_body").nullable()
 
     override val primaryKey = PrimaryKey(id)
 }

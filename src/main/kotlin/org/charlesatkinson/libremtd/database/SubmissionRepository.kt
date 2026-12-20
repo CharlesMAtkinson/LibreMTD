@@ -85,13 +85,19 @@ object SubmissionRepository {
     /** The submission type of a final declaration. */
     const val FINAL_DECLARATION = "final_declaration"
 
-    /** A final declaration which was about to be sent, and whose outcome is not known. */
+    /** The submission type of a UK property cumulative submission. */
+    const val CUMULATIVE_UK = "cumulative"
+
+    /** The submission type of a foreign property cumulative submission. */
+    const val CUMULATIVE_FOREIGN = "cumulative-foreign"
+
+    /** A submission which was about to be sent, and whose outcome is not known. */
     const val STATUS_PENDING = "pending"
 
     /** A submission which is complete. */
     const val STATUS_ACCEPTED = "accepted"
 
-    /** HMRC's own acceptance of a final declaration (HTTP 204 No Content). */
+    /** HMRC's own acceptance of a submission (HTTP 204 No Content). */
     const val RESPONSE_ACCEPTED = "204"
 
     /** Written when HMRC's final declaration obligations show a declaration which LibreMTD did not record itself. */
@@ -130,6 +136,39 @@ object SubmissionRepository {
         }
     }
 
+    // ── Cumulative submissions ────────────────────────────────────────────────
+    //
+    // A "pending" row holding the request body is written BEFORE a cumulative
+    // submission is sent, so there is a record of what was sent even if
+    // LibreMTD stops part way. A pending cumulative row locks and blocks
+    // nothing: it means "sent, or about to be sent; outcome unknown".
+
+    /**
+     * Writes the marker for a cumulative submission which is about to be
+     * sent, and returns its id. [requestBody] must be exactly what will be
+     * sent. The submission must not be sent if this throws.
+     */
+    fun recordPendingCumulative(
+        userId:         Int,
+        taxYear:        String,
+        submissionType: String,
+        requestBody:    String,
+    ): Int {
+        require(submissionType == CUMULATIVE_UK || submissionType == CUMULATIVE_FOREIGN) {
+            "Not a cumulative submission type: $submissionType"
+        }
+        return insertPending(userId, taxYear, submissionType, requestBody)
+    }
+
+    /** Turns the pending cumulative marker [submissionId] into an accepted submission. */
+    fun confirmPendingCumulative(submissionId: Int) {
+        confirmPending(submissionId, RESPONSE_ACCEPTED, "cumulative submission")
+    }
+
+    /** Deletes the pending cumulative marker [submissionId], for a submission which HMRC cannot have. */
+    fun deletePendingCumulative(submissionId: Int): Boolean =
+        deletePending(submissionId, "cumulative submission")
+
     // ── The final declaration marker ──────────────────────────────────────────
     //
     // A final declaration cannot be undone, and LibreMTD locks a year only when
@@ -143,20 +182,8 @@ object SubmissionRepository {
      * and returns its id. Must be called before the declaration is sent, and
      * the declaration must not be sent if this throws.
      */
-    fun recordPendingFinalDeclaration(userId: Int, taxYear: String): Int {
-        return transaction {
-            val id = Submissions.insert {
-                it[Submissions.userId]         = userId
-                it[Submissions.taxYear]        = taxYear
-                it[Submissions.submissionType] = FINAL_DECLARATION
-                it[Submissions.submittedAt]    = Instant.now().toString()
-                it[Submissions.hmrcResponse]   = RESPONSE_PENDING
-                it[Submissions.status]         = STATUS_PENDING
-            } get Submissions.id
-            logger.info { "Recorded pending final declaration: id=$id userId=$userId taxYear=$taxYear" }
-            id
-        }
-    }
+    fun recordPendingFinalDeclaration(userId: Int, taxYear: String): Int =
+        insertPending(userId, taxYear, FINAL_DECLARATION, requestBody = null)
 
     /**
      * Turns the pending marker [submissionId] into an accepted final
@@ -165,16 +192,7 @@ object SubmissionRepository {
      * so a caller never believes it has recorded something it has not.
      */
     fun confirmPendingFinalDeclaration(submissionId: Int, hmrcResponse: String = RESPONSE_ACCEPTED) {
-        transaction {
-            val updated = Submissions.update({
-                (Submissions.id eq submissionId) and (Submissions.status eq STATUS_PENDING)
-            }) {
-                it[Submissions.status]       = STATUS_ACCEPTED
-                it[Submissions.hmrcResponse] = hmrcResponse
-            }
-            check(updated == 1) { "There is no pending final declaration with id $submissionId to confirm" }
-            logger.info { "Confirmed final declaration: id=$submissionId response=$hmrcResponse" }
-        }
+        confirmPending(submissionId, hmrcResponse, "final declaration")
     }
 
     /**
@@ -183,15 +201,8 @@ object SubmissionRepository {
      * accepted declaration can never be removed by this. Returns true if a
      * row was deleted.
      */
-    fun deletePendingFinalDeclaration(submissionId: Int): Boolean {
-        return transaction {
-            val deleted = Submissions.deleteWhere {
-                (Submissions.id eq submissionId) and (Submissions.status eq STATUS_PENDING)
-            }
-            if (deleted > 0) logger.info { "Deleted pending final declaration: id=$submissionId" }
-            deleted > 0
-        }
-    }
+    fun deletePendingFinalDeclaration(submissionId: Int): Boolean =
+        deletePending(submissionId, "final declaration")
 
     /**
      * Deletes every pending marker for [userId] and [taxYear], because HMRC
@@ -289,4 +300,46 @@ object SubmissionRepository {
      */
     fun isFinalDeclared(userId: Int, taxYear: String): Boolean =
         finalDeclarationState(userId, taxYear) == FinalDeclarationState.Declared
+
+    // ── Pending rows ──────────────────────────────────────────────────────────
+
+    private fun insertPending(
+        userId:         Int,
+        taxYear:        String,
+        submissionType: String,
+        requestBody:    String?,
+    ): Int = transaction {
+        val id = Submissions.insert {
+            it[Submissions.userId]         = userId
+            it[Submissions.taxYear]        = taxYear
+            it[Submissions.submissionType] = submissionType
+            it[Submissions.submittedAt]    = Instant.now().toString()
+            it[Submissions.hmrcResponse]   = RESPONSE_PENDING
+            it[Submissions.status]         = STATUS_PENDING
+            it[Submissions.requestBody]    = requestBody
+        } get Submissions.id
+        logger.info { "Recorded pending submission: id=$id type=$submissionType userId=$userId taxYear=$taxYear" }
+        id
+    }
+
+    private fun confirmPending(submissionId: Int, hmrcResponse: String, what: String) {
+        transaction {
+            val updated = Submissions.update({
+                (Submissions.id eq submissionId) and (Submissions.status eq STATUS_PENDING)
+            }) {
+                it[Submissions.status]       = STATUS_ACCEPTED
+                it[Submissions.hmrcResponse] = hmrcResponse
+            }
+            check(updated == 1) { "There is no pending $what with id $submissionId to confirm" }
+            logger.info { "Confirmed $what: id=$submissionId response=$hmrcResponse" }
+        }
+    }
+
+    private fun deletePending(submissionId: Int, what: String): Boolean = transaction {
+        val deleted = Submissions.deleteWhere {
+            (Submissions.id eq submissionId) and (Submissions.status eq STATUS_PENDING)
+        }
+        if (deleted > 0) logger.info { "Deleted pending $what: id=$submissionId" }
+        deleted > 0
+    }
 }

@@ -19,8 +19,6 @@
 
 package org.charlesatkinson.libremtd.network
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import mu.KotlinLogging
@@ -86,16 +84,11 @@ data class ForeignPropertyExpensesBody(
 class PropertyForeignSubmissionClient(private val apiClient: HmrcApiClient) {
 
     /**
-     * Submits a cumulative foreign property period summary.
-     * Uses PUT — idempotent, replaces any previous submission for the tax year.
+     * Builds a cumulative foreign property period summary, without sending
+     * it, so that the caller can record exactly what is about to be sent.
      *
      * [fromDate] is always the tax year start, e.g. "2026-04-06".
      * [toDate]   is the end of the latest quarter being reported, e.g. "2026-07-05".
-     *
-     * Note: HMRC's documentation for this endpoint lists 400, 403 and 404 as
-     * response codes but no 2xx — 204 is assumed by analogy with the UK
-     * cumulative endpoint (PUT-to-replace, empty body) and should be
-     * confirmed against the sandbox.
      *
      * @param nino            User's National Insurance number
      * @param businessId      HMRC business ID for the foreign property business
@@ -105,57 +98,36 @@ class PropertyForeignSubmissionClient(private val apiClient: HmrcApiClient) {
      * @param foreignProperty One entry per foreign property being reported —
      *                        see [ForeignPropertyItem]
      */
-    suspend fun submitCumulative(
+    fun buildCumulative(
         nino:            String,
         businessId:      String,
         taxYear:         String,
         fromDate:        String,
         toDate:          String,
         foreignProperty: List<ForeignPropertyItem>,
-        context:         ClientContext,
-    ): SubmissionResult = withContext(Dispatchers.IO) {
-        val path = "/individuals/business/property/foreign/$nino/$businessId/cumulative/$taxYear"
+    ): CumulativeRequest = CumulativeRequest(
+        path = "/individuals/business/property/foreign/$nino/$businessId/cumulative/$taxYear",
+        body = json.encodeToString(
+            ForeignPropertyCumulativeRequest(
+                fromDate        = fromDate,
+                toDate          = toDate,
+                foreignProperty = foreignProperty,
+            )
+        ),
+    )
 
-        val requestBody = ForeignPropertyCumulativeRequest(
-            fromDate        = fromDate,
-            toDate          = toDate,
-            foreignProperty = foreignProperty,
-        )
-
-        val bodyJson = json.encodeToString(requestBody)
-        logger.info { "Submitting cumulative foreign property update to $path" }
-        logger.info { "Request body: $bodyJson" }
-
-        val response = apiClient.put(
-            path    = path,
-            body    = bodyJson,
+    /**
+     * Sends [request]. Uses PUT — idempotent, replaces any previous
+     * submission for the tax year.
+     */
+    suspend fun send(request: CumulativeRequest, context: ClientContext): HmrcPostResult {
+        logger.info { "Submitting cumulative foreign property update to ${request.path}" }
+        logger.info { "Request body: ${request.body}" }
+        return apiClient.putForOutcome(
+            path    = request.path,
+            body    = request.body,
             context = context,
             version = "6.0",
         )
-
-        if (response == null) {
-            return@withContext SubmissionResult(
-                success    = false,
-                statusCode = 0,
-                message    = "Network error — no response received",
-            )
-        }
-
-        when (response.statusCode()) {
-            204  -> SubmissionResult(true, 204, "Submission accepted by HMRC ✓")
-            400  -> {
-                val message = try {
-                    json.decodeFromString<HmrcErrorBody>(response.body()).message
-                        ?: response.body()
-                } catch (e: Exception) {
-                    response.body()
-                }
-                SubmissionResult(false, 400, "Invalid request: $message")
-            }
-            401  -> SubmissionResult(false, 401, "Unauthorised — reconnect to HMRC")
-            403  -> SubmissionResult(false, 403, "Forbidden — check your credentials")
-            404  -> SubmissionResult(false, 404, "Not found — check the log for details")
-            else -> SubmissionResult(false, response.statusCode(), "Unexpected response: ${response.body()}")
-        }
     }
 }
