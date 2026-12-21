@@ -109,33 +109,6 @@ object SubmissionRepository {
     /** The responses which, on an accepted final declaration row, mean the year is declared. */
     val DECLARED_RESPONSES: Set<String> = setOf(RESPONSE_ACCEPTED, RESPONSE_FOUND_ON_HMRC)
 
-    /**
-     * Records a completed submission in the database.
-     *
-     * @param userId         The local user ID.
-     * @param taxYear        The tax year this submission relates to, format "YYYY-YY".
-     * @param submissionType A short string describing the type, e.g. "cumulative" or "final_declaration".
-     * @param hmrcResponse   The HTTP status code or body snippet returned by HMRC.
-     */
-    fun record(
-        userId:         Int,
-        taxYear:        String,
-        submissionType: String,
-        hmrcResponse:   String,
-    ) {
-        transaction {
-            Submissions.insert {
-                it[Submissions.userId]         = userId
-                it[Submissions.taxYear]        = taxYear
-                it[Submissions.submissionType] = submissionType
-                it[Submissions.submittedAt]    = Instant.now().toString()
-                it[Submissions.hmrcResponse]   = hmrcResponse
-                it[Submissions.status]         = STATUS_ACCEPTED
-            }
-            logger.info { "Recorded submission: type=$submissionType userId=$userId taxYear=$taxYear" }
-        }
-    }
-
     // ── Cumulative submissions ────────────────────────────────────────────────
     //
     // A "pending" row holding the request body is written BEFORE a cumulative

@@ -29,7 +29,7 @@ import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
 import org.charlesatkinson.libremtd.database.Property
 import org.charlesatkinson.libremtd.database.PropertyRepository
 import org.charlesatkinson.libremtd.database.PropertyType
-import org.charlesatkinson.libremtd.database.SubmissionRepository
+import org.charlesatkinson.libremtd.database.components.declareFinal
 import org.charlesatkinson.libremtd.database.tables.ExpensePropertyForeignEntries
 import org.charlesatkinson.libremtd.database.tables.ExpensePropertyUkEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendEntries
@@ -169,13 +169,6 @@ class SpreadsheetImporterTest {
     private fun summaryOf(result: ImportResult): ImportSummary {
         assertTrue(result is ImportResult.Success, "Expected Success but got $result")
         return (result as ImportResult.Success).summary
-    }
-
-    private fun declareFinal() {
-        SubmissionRepository.record(
-            userId = userId, taxYear = taxYear,
-            submissionType = "final_declaration", hmrcResponse = "204",
-        )
     }
 
     // ── inserting new rows ────────────────────────────────────────────────
@@ -429,7 +422,7 @@ class SpreadsheetImporterTest {
             null, null, display(property), LocalDate.of(2026, 6, 1),
             IncomeCategory.TotalRentReceived.label, "Rent", 100.0,
         )
-        declareFinal()
+        declareFinal(db, userId, taxYear)
 
         val result = import(wb)
 
@@ -449,7 +442,7 @@ class SpreadsheetImporterTest {
 
         val first = import(wb)
         assertTrue(first is ImportResult.ConflictsFound)
-        declareFinal()
+        declareFinal(db, userId, taxYear)
         val proceeded = (first as ImportResult.ConflictsFound).proceed()
 
         assertTrue(proceeded is ImportResult.Failure)

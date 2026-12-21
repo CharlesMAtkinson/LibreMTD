@@ -19,6 +19,8 @@
 
 package org.charlesatkinson.libremtd.database
 
+import org.charlesatkinson.libremtd.database.components.declareFinal
+import org.charlesatkinson.libremtd.database.components.insertSubmissionRow
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -87,16 +89,7 @@ class SubmissionRepositoryTest {
 
     /** Puts a row straight into the table, whatever the repository would allow. */
     private fun insertRow(userId: Int, taxYear: String, type: String, response: String, status: String) {
-        transaction(db) {
-            Submissions.insert {
-                it[Submissions.userId]         = userId
-                it[Submissions.taxYear]        = taxYear
-                it[Submissions.submissionType] = type
-                it[Submissions.submittedAt]    = "2026-12-09T10:00:00Z"
-                it[Submissions.hmrcResponse]   = response
-                it[Submissions.status]         = status
-            }
-        }
+        insertSubmissionRow(db, userId, taxYear, type, response, status)
     }
 
     private fun rows(): List<Row> = transaction(db) {
@@ -110,75 +103,6 @@ class SubmissionRepositoryTest {
                 status   = it[Submissions.status],
             )
         }
-    }
-
-    // ── isFinalDeclared, as it was before the status column ───────────────────
-
-    @Test
-    fun `isFinalDeclared is false when no submission exists`() {
-        insertUser(1)
-        assertFalse(SubmissionRepository.isFinalDeclared(userId = 1, taxYear = "2026-27"))
-    }
-
-    @Test
-    fun `isFinalDeclared is true after a successful final declaration is recorded`() {
-        insertUser(1)
-        SubmissionRepository.record(
-            userId         = 1,
-            taxYear        = "2026-27",
-            submissionType = "final_declaration",
-            hmrcResponse   = "204",
-        )
-        assertTrue(SubmissionRepository.isFinalDeclared(userId = 1, taxYear = "2026-27"))
-    }
-
-    @Test
-    fun `isFinalDeclared is false for a different tax year`() {
-        insertUser(1)
-        SubmissionRepository.record(
-            userId         = 1,
-            taxYear        = "2025-26",
-            submissionType = "final_declaration",
-            hmrcResponse   = "204",
-        )
-        assertFalse(SubmissionRepository.isFinalDeclared(userId = 1, taxYear = "2026-27"))
-    }
-
-    @Test
-    fun `isFinalDeclared is false for a different user`() {
-        insertUser(1)
-        insertUser(2)
-        SubmissionRepository.record(
-            userId         = 1,
-            taxYear        = "2026-27",
-            submissionType = "final_declaration",
-            hmrcResponse   = "204",
-        )
-        assertFalse(SubmissionRepository.isFinalDeclared(userId = 2, taxYear = "2026-27"))
-    }
-
-    @Test
-    fun `isFinalDeclared is false when submission type is not final_declaration`() {
-        insertUser(1)
-        SubmissionRepository.record(
-            userId         = 1,
-            taxYear        = "2026-27",
-            submissionType = "cumulative",
-            hmrcResponse   = "204",
-        )
-        assertFalse(SubmissionRepository.isFinalDeclared(userId = 1, taxYear = "2026-27"))
-    }
-
-    @Test
-    fun `isFinalDeclared is false when hmrcResponse is not 204`() {
-        insertUser(1)
-        SubmissionRepository.record(
-            userId         = 1,
-            taxYear        = "2026-27",
-            submissionType = "final_declaration",
-            hmrcResponse   = "500",
-        )
-        assertFalse(SubmissionRepository.isFinalDeclared(userId = 1, taxYear = "2026-27"))
     }
 
     // ── finalDeclarationStateOf: the pure decision ────────────────────────────
@@ -230,24 +154,11 @@ class SubmissionRepositoryTest {
         assertEquals(FinalDeclarationState.Unconfirmed, finalDeclarationStateOf(rows))
     }
 
-    // ── record ────────────────────────────────────────────────────────────────
-
-    @Test
-    fun `record stores an accepted row`() {
-        insertUser(1)
-        SubmissionRepository.record(1, "2026-27", "cumulative", "204")
-
-        val row = rows().single()
-        assertEquals("accepted", row.status)
-        assertEquals("cumulative", row.type)
-        assertEquals("204", row.response)
-    }
-
     @Test
     fun `a cumulative submission never affects the final declaration state`() {
         insertUser(1)
-        SubmissionRepository.record(1, "2026-27", "cumulative", "204")
-        SubmissionRepository.record(1, "2026-27", "cumulative-foreign", "204")
+        insertRow(1, "2026-27", "cumulative",         "204", "accepted")
+        insertRow(1, "2026-27", "cumulative-foreign", "204", "accepted")
 
         assertEquals(FinalDeclarationState.NotDeclared, SubmissionRepository.finalDeclarationState(1, "2026-27"))
     }
@@ -424,7 +335,7 @@ class SubmissionRepositoryTest {
     @Test
     fun `a declaration which LibreMTD itself recorded is not recorded again`() {
         insertUser(1)
-        SubmissionRepository.record(1, "2026-27", "final_declaration", "204")
+        declareFinal(db, 1, "2026-27")
 
         val result = SubmissionRepository.recordDeclarationFoundOnHmrc(1, "2026-27")
 

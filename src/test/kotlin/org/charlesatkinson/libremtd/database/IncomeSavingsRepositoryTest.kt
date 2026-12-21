@@ -20,6 +20,7 @@
 package org.charlesatkinson.libremtd.database
 
 import org.charlesatkinson.libremtd.database.components.FinalDeclarationLockedException
+import org.charlesatkinson.libremtd.database.components.declareFinal
 import org.charlesatkinson.libremtd.database.tables.IncomeSavingsEntries
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
@@ -99,10 +100,7 @@ class IncomeSavingsRepositoryTest {
             userId = 1, taxYear = "2026-27", category = "BankBuildingSociety",
             amount = 50.0, description = "Original", transactionDate = "2026-05-01",
         )
-        SubmissionRepository.record(
-            userId = 1, taxYear = "2026-27",
-            submissionType = "final_declaration", hmrcResponse = "204",
-        )
+        declareFinal(db, 1, "2026-27")
 
         assertThrows(FinalDeclarationLockedException::class.java) {
             IncomeSavingsRepository.edit(

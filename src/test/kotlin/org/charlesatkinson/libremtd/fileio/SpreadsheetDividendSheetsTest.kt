@@ -24,7 +24,7 @@ import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.charlesatkinson.libremtd.database.IncomeDividendForeignRepository
 import org.charlesatkinson.libremtd.database.IncomeDividendRepository
-import org.charlesatkinson.libremtd.database.SubmissionRepository
+import org.charlesatkinson.libremtd.database.components.declareFinal
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendEntries
 import org.charlesatkinson.libremtd.database.tables.IncomeDividendForeignEntries
 import org.charlesatkinson.libremtd.database.tables.Properties
@@ -439,7 +439,7 @@ class SpreadsheetDividendSheetsTest {
             wb.sheetFor(ExportTable.INCOME_DIVIDENDS_FOREIGN),
             null, june1, DividendForeignCategory.ForeignDividend.label, "FRA", null, null, null, null, 50.0,
         )
-        SubmissionRepository.record(userId, taxYear, "final_declaration", "204")
+        declareFinal(db, userId, taxYear)
 
         val result = import(wb)
 

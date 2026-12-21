@@ -19,7 +19,6 @@
 
 package org.charlesatkinson.libremtd.database.components
 
-import org.charlesatkinson.libremtd.database.SubmissionRepository
 import org.charlesatkinson.libremtd.database.tables.Submissions
 import org.charlesatkinson.libremtd.database.tables.Users
 import org.jetbrains.exposed.sql.Database
@@ -74,13 +73,6 @@ class FinalDeclarationGuardTest {
         }
     }
 
-    private fun declare(userId: Int, taxYear: String) {
-        SubmissionRepository.record(
-            userId = userId, taxYear = taxYear,
-            submissionType = "final_declaration", hmrcResponse = "204",
-        )
-    }
-
     @Test
     fun `requireNotFinalDeclared does not throw for an open tax year`() {
         insertUser(1)
@@ -92,7 +84,7 @@ class FinalDeclarationGuardTest {
     @Test
     fun `requireNotFinalDeclared throws for a finally declared tax year`() {
         insertUser(1)
-        declare(1, "2026-27")
+        declareFinal(db, 1, "2026-27")
         val ex = assertThrows(FinalDeclarationLockedException::class.java) {
             FinalDeclarationGuard.requireNotFinalDeclared(userId = 1, taxYear = "2026-27")
         }
@@ -100,9 +92,22 @@ class FinalDeclarationGuardTest {
     }
 
     @Test
+    fun `requireNotFinalDeclared does not throw for another user when only user 1 has declared`() {
+        insertUser(1)
+        insertUser(2)
+        declareFinal(db, 1, "2026-27")
+        assertDoesNotThrow {
+            FinalDeclarationGuard.requireNotFinalDeclared(userId = 2, taxYear = "2026-27")
+        }
+        assertThrows(FinalDeclarationLockedException::class.java) {
+            FinalDeclarationGuard.requireNotFinalDeclared(userId = 1, taxYear = "2026-27")
+        }
+    }
+
+    @Test
     fun `requireNotFinalDeclaredForDate throws when the date's tax year is finally declared`() {
         insertUser(1)
-        declare(1, "2026-27")
+        declareFinal(db, 1, "2026-27")
         val ex = assertThrows(FinalDeclarationLockedException::class.java) {
             FinalDeclarationGuard.requireNotFinalDeclaredForDate(userId = 1, transactionDate = "2026-05-01")
         }
@@ -112,7 +117,7 @@ class FinalDeclarationGuardTest {
     @Test
     fun `requireNotFinalDeclaredForDate does not throw when only a different tax year is declared`() {
         insertUser(1)
-        declare(1, "2026-27")
+        declareFinal(db, 1, "2026-27")
         assertDoesNotThrow {
             FinalDeclarationGuard.requireNotFinalDeclaredForDate(userId = 1, transactionDate = "2027-04-06")
         }
@@ -121,7 +126,7 @@ class FinalDeclarationGuardTest {
     @Test
     fun `requireNotFinalDeclaredForDate treats 5 April as the last day of the earlier tax year`() {
         insertUser(1)
-        declare(1, "2026-27")
+        declareFinal(db, 1, "2026-27")
         assertThrows(FinalDeclarationLockedException::class.java) {
             FinalDeclarationGuard.requireNotFinalDeclaredForDate(userId = 1, transactionDate = "2027-04-05")
         }
