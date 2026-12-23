@@ -25,13 +25,21 @@ import org.charlesatkinson.libremtd.utils.ApiResult
 
 private val logger = KotlinLogging.logger {}
 
+/**
+ * The version of HMRC's Individual Calculations API which every call in this
+ * file asks for. It ends up in the Accept header. One constant, so that the
+ * trigger, the retrieve and the final declaration can never be on different
+ * versions.
+ */
+internal const val INDIVIDUAL_CALCULATIONS_VERSION = "9.0"
+
 // ── Response models ───────────────────────────────────────────────────────────
 //
 // Maps the subset of fields returned by:
 //   GET /individuals/calculations/{nino}/self-assessment/{taxYear}/{calculationId}
 //
 // Full schema: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/
-//              service/individual-calculations-api/8.0/oas/page
+//              service/individual-calculations-api/9.0/oas/page
 //
 // Only the fields we display are mapped; ignoreUnknownKeys = true handles the rest.
 //
@@ -40,6 +48,10 @@ private val logger = KotlinLogging.logger {}
 //   • Trigger response is 202 Accepted (was 201 Created)
 //   • class4Nics.totalClass4NicsCharged renamed to class4Nics.totalAmount
 //   • metadata.calculationType is now "in-year" (hyphenated), not "inYear"
+//
+// v9 vs v8: compared HMRC's two OpenAPI specifications. The paths, the HTTP
+// methods and every field mapped here are unchanged. v9 adds fields and
+// endpoints which LibreMTD does not use.
 
 @Serializable
 data class CalculationResponse(
@@ -118,6 +130,84 @@ data class TaxCalculationSummary(
 )
 
 /**
+ * Turns HMRC's calculation into the summary LibreMTD shows.
+ *
+ * The four figures of incomeTax (total income received, total allowances and
+ * deductions, total taxable income, income tax charged) are required by HMRC's
+ * specification of the response. If any of them, or the blocks which contain
+ * them, is missing, this is a failure, not zeros: HMRC may have changed the
+ * structure of its response, or the calculation may be one which HMRC could not
+ * complete. Showing £0.00 would look like a real result, and this summary is
+ * what the user confirms before a final declaration, which cannot be undone.
+ *
+ * Everything else is genuinely optional (there are no Class 4 NICs without
+ * self-employment profits, for example) and is taken as zero if absent.
+ *
+ * A top-level function, free of JSON, so that it can be unit tested.
+ */
+internal fun summaryFrom(
+    parsed:        CalculationResponse,
+    calculationId: String,
+    requestedType: String,
+): ApiResult<TaxCalculationSummary> {
+    val calc      = parsed.calculation
+    val tax       = calc?.taxCalculation
+    val incomeTax = tax?.incomeTax
+
+    val missing = buildList {
+        if (calc == null) {
+            add("calculation")
+        } else if (tax == null) {
+            add("calculation.taxCalculation")
+        } else if (incomeTax == null) {
+            add("calculation.taxCalculation.incomeTax")
+        } else {
+            if (incomeTax.totalIncomeReceivedFromAllSources == null) add("totalIncomeReceivedFromAllSources")
+            if (incomeTax.totalAllowancesAndDeductions == null)      add("totalAllowancesAndDeductions")
+            if (incomeTax.totalTaxableIncome == null)                add("totalTaxableIncome")
+            if (incomeTax.incomeTaxCharged == null)                  add("incomeTaxCharged")
+        }
+    }
+
+    if (missing.isNotEmpty()) {
+        return ApiResult.Failure(
+            "HMRC's calculation $calculationId does not contain the figures which LibreMTD needs, " +
+                    "so LibreMTD will not show figures which might be wrong. " +
+                    "Missing: ${missing.joinToString(", ")}.\n\n" +
+                    "HMRC may have changed the form of its response, or may not have been able to " +
+                    "complete the calculation. The details are in the log."
+        )
+    }
+
+    // Everything needed is present, but the compiler cannot see that through
+    // the list above, hence the defaults, which are never used.
+    val totalIncome     = incomeTax?.totalIncomeReceivedFromAllSources ?: 0.0
+    val totalDeductions = incomeTax?.totalAllowancesAndDeductions ?: 0.0
+    val taxableIncome   = incomeTax?.totalTaxableIncome ?: 0.0
+    val incomeTaxAmount = incomeTax?.incomeTaxCharged ?: 0.0
+
+    val personalAllowance = calc?.allowancesAndDeductions?.personalAllowance ?: 0.0
+    // v8: renamed from totalClass4NicsCharged to totalAmount
+    val class4Nics        = tax?.nics?.class4Nics?.totalAmount ?: 0.0
+    val totalLiability    = tax?.totalIncomeTaxNicsCharged ?: (incomeTaxAmount + class4Nics)
+
+    return ApiResult.Success(
+        TaxCalculationSummary(
+            calculationId     = calculationId,
+            taxYear           = parsed.metadata.taxYear,
+            calculationType   = parsed.metadata.calculationType ?: requestedType,
+            totalIncome       = totalIncome,
+            totalDeductions   = totalDeductions,
+            taxableIncome     = taxableIncome,
+            personalAllowance = personalAllowance,
+            incomeTax         = incomeTaxAmount,
+            class4Nics        = class4Nics,
+            totalLiability    = totalLiability,
+        )
+    )
+}
+
+/**
  * The path of Submit a Self Assessment Final Declaration:
  * POST /individuals/calculations/{nino}/self-assessment/{taxYear}/{calculationId}/final-declaration
  *
@@ -166,9 +256,9 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
      * Step 3 – GET /individuals/calculations/{nino}/self-assessment/{taxYear}/{calculationId}
      *   → 200 OK  full calculation breakdown
      *
-     * API version: 8.0
+     * API version: [INDIVIDUAL_CALCULATIONS_VERSION] (9.0)
      * Docs: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/
-     *       service/individual-calculations-api/8.0
+     *       service/individual-calculations-api/9.0
      *
      * [calculationType] values accepted for 2025-26: "in-year" | "intent-to-finalise"
      * Additional value for 2026-27 onwards:           "intent-to-amend"
@@ -188,8 +278,8 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
 
         // ── Step 1: trigger calculation ───────────────────────────────────────
         //
-        // v8 URL: POST …/{taxYear}/trigger/{calculationType}
-        // v8 success response: 202 Accepted (v5 was 201 Created)
+        // URL: POST …/{taxYear}/trigger/{calculationType}
+        // Success response: 202 Accepted (v5 was 201 Created)
 
         val triggerPath =
             "/individuals/calculations/$nino/self-assessment/$taxYear/trigger/$calculationType"
@@ -200,7 +290,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
             path = triggerPath,
             body = "{}",
             context = context,
-            version = "8.0",
+            version = INDIVIDUAL_CALCULATIONS_VERSION,
             extraHeaders = extraHeaders,
         )
 
@@ -247,7 +337,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
         val fetchResponse = apiClient.get(
             path = fetchPath,
             context = context,
-            version = "8.0",
+            version = INDIVIDUAL_CALCULATIONS_VERSION,
             extraHeaders = extraHeaders,
         )
 
@@ -271,33 +361,9 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
 
         return try {
             val parsed = json.decodeFromString<CalculationResponse>(fetchResponse.body())
-            val calc = parsed.calculation
-            val tax = calc?.taxCalculation
-
-            val totalIncome = tax?.incomeTax?.totalIncomeReceivedFromAllSources ?: 0.0
-            val totalDeductions = tax?.incomeTax?.totalAllowancesAndDeductions ?: 0.0
-            val taxableIncome = tax?.incomeTax?.totalTaxableIncome ?: 0.0
-            val personalAllowance = calc?.allowancesAndDeductions?.personalAllowance ?: 0.0
-            val incomeTax = tax?.incomeTax?.incomeTaxCharged ?: 0.0
-            // v8: renamed from totalClass4NicsCharged to totalAmount
-            val class4Nics = tax?.nics?.class4Nics?.totalAmount ?: 0.0
-            val totalLiability = tax?.totalIncomeTaxNicsCharged
-                ?: (incomeTax + class4Nics)
-
-            ApiResult.Success(
-                TaxCalculationSummary(
-                    calculationId = calculationId,
-                    taxYear = parsed.metadata.taxYear,
-                    calculationType = parsed.metadata.calculationType ?: calculationType,
-                    totalIncome = totalIncome,
-                    totalDeductions = totalDeductions,
-                    taxableIncome = taxableIncome,
-                    personalAllowance = personalAllowance,
-                    incomeTax = incomeTax,
-                    class4Nics = class4Nics,
-                    totalLiability = totalLiability,
-                )
-            )
+            val result = summaryFrom(parsed, calculationId, calculationType)
+            if (result is ApiResult.Failure) logger.error { result.message }
+            result
         } catch (e: Exception) {
             val msg = "Failed to parse calculation response: ${e.message}"
             logger.error(e) { msg }
@@ -327,7 +393,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
      * This method does not record the submission in the database: the caller
      * does that after a success.
      *
-     * API version: 8.0
+     * API version: [INDIVIDUAL_CALCULATIONS_VERSION] (9.0)
      */
     suspend fun submitFinalDeclaration(
         nino: String,
@@ -350,7 +416,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
             path = path,
             body = "{}",
             context = context,
-            version = "8.0",
+            version = INDIVIDUAL_CALCULATIONS_VERSION,
             extraHeaders = extraHeaders,
         )
 

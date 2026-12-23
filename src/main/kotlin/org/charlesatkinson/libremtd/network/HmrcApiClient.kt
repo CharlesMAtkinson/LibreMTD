@@ -118,12 +118,15 @@ class HmrcApiClient(
      *
      * A GET changes nothing at HMRC, so it is not registered as pending
      * work: losing one costs nothing.
+     *
+     * [version] has no default: each API has its own version, and a default
+     * would silently give a caller which forgot it the wrong one.
      */
     suspend fun get(
         path:    String,
         params:  Map<String, String> = emptyMap(),
         context: ClientContext,
-        version: String = "2.0",
+        version: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): HttpResponse<String>? = withContext(Dispatchers.IO) {
         val token = oauth2Handler.getValidToken(libreMtdUserId) ?: run {
@@ -168,6 +171,8 @@ class HmrcApiClient(
      * response, or null if there is none. Null does not say why: a caller
      * which must know whether HMRC could have received the request uses
      * [postForOutcome].
+     *
+     * [version] has no default, as for [get].
      */
     suspend fun post(
         path:    String,
@@ -175,7 +180,7 @@ class HmrcApiClient(
         // When params was added it was not used by any caller
         params:  Map<String, String> = emptyMap(),
         context: ClientContext,
-        version: String = "8.0",
+        version: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): HttpResponse<String>? =
         responseOf(postForOutcome(path, body, params, context, version, extraHeaders))
@@ -191,7 +196,7 @@ class HmrcApiClient(
         body:    String,
         params:  Map<String, String> = emptyMap(),
         context: ClientContext,
-        version: String = "8.0",
+        version: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): HmrcPostResult =
         sendForOutcome("POST", path, body, params, context, version, extraHeaders, setOf(200, 201, 202, 204))
@@ -200,6 +205,8 @@ class HmrcApiClient(
      * Makes an authenticated PUT request to the HMRC API, and returns the
      * response, or null if there is none. A caller which must know whether
      * HMRC could have received the request uses [putForOutcome].
+     *
+     * [version] has no default, as for [get].
      */
     suspend fun put(
         path:    String,
@@ -207,7 +214,7 @@ class HmrcApiClient(
         // When params was added it was not used by any caller
         params:  Map<String, String> = emptyMap(),
         context: ClientContext,
-        version: String = "6.0",
+        version: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): HttpResponse<String>? =
         responseOf(putForOutcome(path, body, params, context, version, extraHeaders))
@@ -218,7 +225,7 @@ class HmrcApiClient(
         body:    String,
         params:  Map<String, String> = emptyMap(),
         context: ClientContext,
-        version: String = "6.0",
+        version: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): HmrcPostResult =
         sendForOutcome("PUT", path, body, params, context, version, extraHeaders, setOf(204))

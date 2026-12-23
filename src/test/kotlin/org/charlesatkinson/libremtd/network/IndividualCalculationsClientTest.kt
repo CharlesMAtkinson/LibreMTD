@@ -52,7 +52,7 @@ class IndividualCalculationsClientTest {
 
     // ── finalDeclarationResultFor ─────────────────────────────────────────────
 
-    private fun failure(result: ApiResult<Unit>): ApiResult.Failure {
+    private fun failure(result: ApiResult<*>): ApiResult.Failure {
         assertTrue(result is ApiResult.Failure, "expected a Failure but was $result")
         return result as ApiResult.Failure
     }
@@ -170,7 +170,7 @@ class IndividualCalculationsClientTest {
     }
 
     @Test
-    fun `the declaration is posted to the right path with version 8_0 and an empty body`() {
+    fun `the declaration is posted to the right path with version 9_0 and an empty body`() {
         val client = clientReturning(HmrcPostResult.Responded(responseOf(204)))
 
         submit(client)
@@ -181,7 +181,7 @@ class IndividualCalculationsClientTest {
                 body         = "{}",
                 params       = any(),
                 context      = any(),
-                version      = "8.0",
+                version      = "9.0",
                 extraHeaders = emptyMap(),
             )
         }
@@ -203,5 +203,136 @@ class IndividualCalculationsClientTest {
                 extraHeaders = mapOf("Gov-Test-Scenario" to "OUTSIDE_AMENDMENT_WINDOW"),
             )
         }
+    }
+
+    // ── summaryFrom ───────────────────────────────────────────────────────────
+
+    private val fullIncomeTax = IncomeTax(
+        totalIncomeReceivedFromAllSources = 50_000.0,
+        totalAllowancesAndDeductions      = 12_570.0,
+        totalTaxableIncome                = 37_430.0,
+        incomeTaxCharged                  = 7_486.0,
+    )
+
+    private fun response(
+        incomeTax:             IncomeTax? = fullIncomeTax,
+        personalAllowance:     Double?    = 12_570.0,
+        class4:                Double?    = 250.0,
+        totalIncomeTaxNics:    Double?    = 7_800.0,
+        calculationType:       String?    = "intent-to-finalise",
+        includeCalculation:    Boolean    = true,
+        includeTaxCalculation: Boolean    = true,
+    ) = CalculationResponse(
+        metadata = CalculationMetadata("calc-1", "2026-27", calculationType),
+        calculation = if (!includeCalculation) null else CalculationDetail(
+            allowancesAndDeductions = AllowancesAndDeductions(personalAllowance),
+            taxCalculation = if (!includeTaxCalculation) null else TaxCalculation(
+                incomeTax                 = incomeTax,
+                nics                      = if (class4 == null) null else Nics(Class4Nics(class4)),
+                totalIncomeTaxNicsCharged = totalIncomeTaxNics,
+            ),
+        ),
+    )
+
+    private fun summaryOf(result: ApiResult<TaxCalculationSummary>): TaxCalculationSummary {
+        assertTrue(result is ApiResult.Success, "expected a Success but was $result")
+        return (result as ApiResult.Success).data
+    }
+
+    @Test
+    fun `a complete calculation gives every figure`() {
+        val s = summaryOf(summaryFrom(response(), "calc-1", "in-year"))
+
+        assertEquals("calc-1", s.calculationId)
+        assertEquals("2026-27", s.taxYear)
+        assertEquals("intent-to-finalise", s.calculationType)
+        assertEquals(50_000.0, s.totalIncome)
+        assertEquals(12_570.0, s.totalDeductions)
+        assertEquals(37_430.0, s.taxableIncome)
+        assertEquals(12_570.0, s.personalAllowance)
+        assertEquals(7_486.0, s.incomeTax)
+        assertEquals(250.0, s.class4Nics)
+        assertEquals(7_800.0, s.totalLiability)
+    }
+
+    @Test
+    fun `the total liability falls back to income tax plus Class 4 NICs`() {
+        val s = summaryOf(summaryFrom(response(totalIncomeTaxNics = null), "calc-1", "in-year"))
+        assertEquals(7_486.0 + 250.0, s.totalLiability)
+    }
+
+    @Test
+    fun `optional figures which are absent are taken as zero`() {
+        val s = summaryOf(
+            summaryFrom(
+                response(personalAllowance = null, class4 = null, totalIncomeTaxNics = null),
+                "calc-1", "in-year",
+            )
+        )
+        assertEquals(0.0, s.personalAllowance)
+        assertEquals(0.0, s.class4Nics)
+        assertEquals(7_486.0, s.totalLiability)
+    }
+
+    @Test
+    fun `the requested calculation type is used when HMRC does not say`() {
+        val s = summaryOf(summaryFrom(response(calculationType = null), "calc-1", "in-year"))
+        assertEquals("in-year", s.calculationType)
+    }
+
+    @Test
+    fun `a response without a calculation is a failure`() {
+        val result = failure(summaryFrom(response(includeCalculation = false), "calc-1", "in-year"))
+        assertTrue(result.message.contains("Missing: calculation."), result.message)
+        assertTrue(result.message.contains("calc-1"), result.message)
+        assertFalse(result.outcomeUnknown)
+    }
+
+    @Test
+    fun `a calculation without a tax calculation is a failure`() {
+        val result = failure(summaryFrom(response(includeTaxCalculation = false), "calc-1", "in-year"))
+        assertTrue(result.message.contains("calculation.taxCalculation"), result.message)
+    }
+
+    @Test
+    fun `a tax calculation without income tax is a failure`() {
+        val result = failure(summaryFrom(response(incomeTax = null), "calc-1", "in-year"))
+        assertTrue(result.message.contains("calculation.taxCalculation.incomeTax"), result.message)
+    }
+
+    @Test
+    fun `each of the four required income tax figures is required`() {
+        val withoutEach = mapOf(
+            "totalIncomeReceivedFromAllSources" to fullIncomeTax.copy(totalIncomeReceivedFromAllSources = null),
+            "totalAllowancesAndDeductions"      to fullIncomeTax.copy(totalAllowancesAndDeductions = null),
+            "totalTaxableIncome"                to fullIncomeTax.copy(totalTaxableIncome = null),
+            "incomeTaxCharged"                  to fullIncomeTax.copy(incomeTaxCharged = null),
+        )
+
+        for ((name, incomeTax) in withoutEach) {
+            val result = failure(summaryFrom(response(incomeTax = incomeTax), "calc-1", "in-year"))
+            assertTrue(result.message.contains("Missing: $name."), "$name: ${result.message}")
+        }
+    }
+
+    @Test
+    fun `a zero figure is a real figure and not a missing one`() {
+        val allZero = IncomeTax(0.0, 0.0, 0.0, 0.0)
+        val s = summaryOf(summaryFrom(response(incomeTax = allZero, class4 = null, totalIncomeTaxNics = null), "calc-1", "in-year"))
+        assertEquals(0.0, s.totalLiability)
+    }
+
+    @Test
+    fun `every missing figure is listed`() {
+        val result = failure(
+            summaryFrom(
+                response(incomeTax = IncomeTax(totalTaxableIncome = 1.0, incomeTaxCharged = 2.0)),
+                "calc-1", "in-year",
+            )
+        )
+        assertTrue(result.message.contains("totalIncomeReceivedFromAllSources"), result.message)
+        assertTrue(result.message.contains("totalAllowancesAndDeductions"), result.message)
+        assertFalse(result.message.contains("totalTaxableIncome"), result.message)
+        assertFalse(result.message.contains("incomeTaxCharged"), result.message)
     }
 }

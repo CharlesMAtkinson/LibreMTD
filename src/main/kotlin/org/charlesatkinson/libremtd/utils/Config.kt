@@ -133,16 +133,14 @@ object Config {
     //   (DYNAMIC changes periodStartDate, periodEndDate, dueDate and receivedDate to
     //   correspond to the request.) Taken from HMRC's specification.
     //
-    // Individual Calculations API scenarios (POST …/trigger/{calculationType}):
+    // Individual Calculations API 9.0 trigger scenarios (POST …/trigger/{calculationType}):
     //   DEFAULT, SUBMISSION_FAILED, TAX_YEAR_NOT_SUPPORTED, …
     //
-    // Individual Calculations API scenarios (POST …/{calculationId}/final-declaration):
+    // Individual Calculations API 9.0 final declaration scenarios (POST …/{calculationId}/final-declaration):
     //   DEFAULT, OUTSIDE_AMENDMENT_WINDOW, FINAL_DECLARATION_IN_PROGRESS,
     //   FINAL_DECLARATION_RECEIVED, FINAL_DECLARATION_TAX_YEAR, INCOME_SOURCES_CHANGED,
     //   INCOME_SOURCES_INVALID, NO_INCOME_SUBMISSIONS_EXIST, RECENT_SUBMISSIONS_EXIST,
-    //   RESIDENCY_CHANGED, SUBMISSION_FAILED, TAX_YEAR_NOT_SUPPORTED, NOT_FOUND
-    //   (This list was written when the path was wrongly /crystallisation. Check it
-    //   against HMRC's Individual Calculations 8.0 specification.)
+    //   RESIDENCY_CHANGED, SUBMISSION_FAILED, NOT_FOUND
     //
     // BSAS API 7.0 trigger scenarios (POST …/adjustable-summary/{nino}/trigger),
     // checked against HMRC's specification:
