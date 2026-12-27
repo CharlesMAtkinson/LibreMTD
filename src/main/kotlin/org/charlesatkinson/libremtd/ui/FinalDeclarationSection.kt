@@ -280,6 +280,18 @@ internal fun markerClearedMessage(taxYear: String): String =
             "You can make the final declaration again."
 
 /**
+ * Shown when HMRC's tax liability summary (2026-27 onwards) could not be
+ * obtained. The final declaration cannot be undone, and the user must be able
+ * to see the summary before confirming it, so it does not go on without it.
+ * [detail] is why it could not be obtained.
+ */
+internal fun liabilityFailedMessage(taxYear: String, detail: String): String =
+    "LibreMTD could not obtain HMRC's tax liability summary for $taxYear, so the final declaration " +
+            "cannot go on. Nothing has been submitted.\n\n" +
+            "${detail.trim()}\n\n" +
+            "Click Retry to ask HMRC again, or Cancel to stop. Retry does not ask HMRC for a new calculation."
+
+/**
  * The final declaration, in the order HMRC requires:
  *
  *   1. (only if the user wants accounting adjustments) trigger a BSAS for each
@@ -368,6 +380,11 @@ class FinalDeclarationSection(
                     LibreMTD never learned the outcome of one it sent, LibreMTD records it and
                     locks the year.
                     {NL}{NL}
+                    For 2026-27 onwards, LibreMTD also asks HMRC for the tax liability summary of
+                    the final calculation, which is HMRC's equivalent of the SA302, and shows it
+                    with the headline figures before you confirm. If HMRC cannot provide it, the
+                    declaration does not go on: click Retry.
+                    {NL}{NL}
                     The deadline for final declaration is 31 January following the end of the
                     tax year.
                 """
@@ -432,7 +449,16 @@ class FinalDeclarationSection(
             val foreign: ForeignReview,
             val afterUk: Boolean,
         ) : FinalDeclState()
-        data class AwaitingConfirm(val summary: TaxCalculationSummary) : FinalDeclState()
+        /** [liability] is HMRC's tax liability summary, laid out, for 2026-27 onwards, and null before. */
+        data class AwaitingConfirm(
+            val summary:   TaxCalculationSummary,
+            val liability: List<LiabilitySection>? = null,
+        ) : FinalDeclState()
+        /** HMRC's tax liability summary could not be obtained, so the declaration cannot go on. */
+        data class LiabilityFailed(
+            val summary: TaxCalculationSummary,
+            val message: String,
+        ) : FinalDeclState()
         object Done : FinalDeclState()
         data class Failed(val message: String) : FinalDeclState()
     }
@@ -509,6 +535,7 @@ class FinalDeclarationSection(
             is FinalDeclState.AwaitingBsasReview        -> buildBsasReview(state)
             is FinalDeclState.AwaitingForeignBsasReview -> buildForeignBsasReview(state)
             is FinalDeclState.AwaitingConfirm           -> buildAwaitingConfirm(state)
+            is FinalDeclState.LiabilityFailed           -> buildLiabilityFailed(state)
             is FinalDeclState.Done                      -> wrappingLabel("✓ Final declaration submitted successfully.")
                 .apply { styleClass.add("status-success") }
             is FinalDeclState.Failed                    -> buildFailed(state)
@@ -1122,7 +1149,8 @@ class FinalDeclarationSection(
         // ── Awaiting confirm ──────────────────────────────────────────────────
 
         private fun buildAwaitingConfirm(state: FinalDeclState.AwaitingConfirm): VBox {
-            val s = state.summary
+            val s         = state.summary
+            val liability = state.liability
 
             fun row(label: String, value: Double) =
                 HBox(12.0).apply {
@@ -1145,6 +1173,10 @@ class FinalDeclarationSection(
                         appendLine("Income tax charged\t£%,.2f".format(s.incomeTax))
                         appendLine("Class 4 NICs\t£%,.2f".format(s.class4Nics))
                         appendLine("Total tax liability\t£%,.2f".format(s.totalLiability))
+                        if (liability != null) {
+                            appendLine()
+                            append(liabilitySummaryAsText(liability))
+                        }
                     }
                     val clipboard = javafx.scene.input.Clipboard.getSystemClipboard()
                     val content   = javafx.scene.input.ClipboardContent()
@@ -1190,8 +1222,9 @@ class FinalDeclarationSection(
             }
 
             return VBox(10.0).apply {
+                children.add(summaryBox)
+                if (liability != null) children.add(buildLiabilitySummaryView(liability))
                 children.addAll(
-                    summaryBox,
                     hintLabel(
                         "Review the figures above. Click \"Confirm and submit\" to send your " +
                                 "final declaration to HMRC. This action cannot be undone."
@@ -1199,6 +1232,37 @@ class FinalDeclarationSection(
                     HBox(8.0).apply {
                         alignment = Pos.CENTER_LEFT
                         children.addAll(confirmBtn, cancelBtn)
+                    },
+                )
+            }
+        }
+
+        // ── Tax liability summary not obtained ────────────────────────────────
+
+        private fun buildLiabilityFailed(state: FinalDeclState.LiabilityFailed): VBox {
+            val retryBtn = Button("Retry").apply {
+                styleClass.add("primary-action-button")
+                padding = Insets(8.0, 16.0, 8.0, 16.0)
+                setOnAction {
+                    apply(FinalDeclState.Working("Requesting the tax liability summary from HMRC…"))
+                    fetchLiabilitySummary(state.summary)
+                }
+            }
+
+            val cancelBtn = Button("Cancel").apply {
+                styleClass.add("secondary-action-button")
+                setOnAction { apply(FinalDeclState.Idle) }
+            }
+
+            return VBox(10.0).apply {
+                maxWidth = Double.MAX_VALUE
+                children.addAll(
+                    wrappingLabel(liabilityFailedMessage(taxYear, state.message)).apply {
+                        styleClass.add("status-error")
+                    },
+                    HBox(8.0).apply {
+                        alignment = Pos.CENTER_LEFT
+                        children.addAll(retryBtn, cancelBtn)
                     },
                 )
             }
@@ -1543,8 +1607,98 @@ class FinalDeclarationSection(
                         logger.info {
                             "intent-to-finalise received: id=${taxSummary.calculationId} taxYear=${taxSummary.taxYear}"
                         }
+                        Platform.runLater { afterCalculation(taxSummary) }
+                    }
+                }
+            }
+        }
+
+        /**
+         * The intent-to-finalise calculation has arrived. From 2026-27 onwards
+         * HMRC's tax liability summary of it is obtained before the user is
+         * asked to confirm; before 2026-27 there is no such summary, and the
+         * user confirms on the headline figures alone. Call on the JavaFX thread.
+         */
+        private fun afterCalculation(summary: TaxCalculationSummary) {
+            if (liabilitySummaryAvailableFor(taxYear)) {
+                apply(FinalDeclState.Working("Requesting the tax liability summary from HMRC…"))
+                onStatusChange("Requesting tax liability summary")
+                fetchLiabilitySummary(summary)
+            } else {
+                apply(FinalDeclState.AwaitingConfirm(summary))
+                onStatusChange("Review calculation and confirm")
+            }
+        }
+
+        /**
+         * Retrieves HMRC's tax liability summary of [summary]'s calculation and
+         * shows the confirm screen with it. If it cannot be obtained, or does
+         * not check out (see liabilitySummaryFrom), the declaration is stopped
+         * at a screen with Retry, which asks only for the summary again: the
+         * calculation is already held, and a new one is not requested.
+         *
+         * Not registered in PendingHmrcWork: it is a GET, and changes nothing
+         * at HMRC.
+         */
+        private fun fetchLiabilitySummary(summary: TaxCalculationSummary) {
+            scope.launch {
+                val connection = requireConnected(userId, settingsRepository, getApiClient) { message ->
+                    Platform.runLater {
+                        apply(FinalDeclState.LiabilityFailed(summary, message))
+                        onStatusChange("Tax liability summary not available")
+                    }
+                } ?: return@launch
+                val (settings, client) = connection
+
+                val scenario = if (isSandbox) Config.sandboxLiabilitySummaryScenario else null
+                if (isSandbox && scenario != null) {
+                    logger.info { "fetchLiabilitySummary: Gov-Test-Scenario=$scenario" }
+                }
+
+                val result = withContext(Dispatchers.IO) {
+                    TaxLiabilitySummaryClient(client).retrieve(
+                        nino          = settings.nino,
+                        taxYear       = taxYear,
+                        calculationId = summary.calculationId,
+                        expectedType  = "intent-to-finalise",
+                        context       = getContext(),
+                        testScenario  = scenario,
+                    )
+                }
+
+                when (result) {
+                    is ApiResult.Failure -> {
+                        logger.error { "Final declaration stopped: no tax liability summary: ${result.message}" }
                         Platform.runLater {
-                            apply(FinalDeclState.AwaitingConfirm(taxSummary))
+                            apply(FinalDeclState.LiabilityFailed(summary, result.message))
+                            onStatusChange("Tax liability summary not available")
+                        }
+                    }
+                    is ApiResult.Success -> {
+                        val sections = try {
+                            liabilitySections(result.data)
+                        } catch (e: Exception) {
+                            logger.error(e) { "Could not lay out the tax liability summary" }
+                            Platform.runLater {
+                                apply(
+                                    FinalDeclState.LiabilityFailed(
+                                        summary,
+                                        "LibreMTD could not lay out HMRC's tax liability summary: ${e.message}",
+                                    )
+                                )
+                                onStatusChange("Tax liability summary could not be shown")
+                            }
+                            return@launch
+                        }
+
+                        sections.firstOrNull { it.title == OTHER_FIGURES_TITLE }?.let { other ->
+                            logger.warn {
+                                "Tax liability summary has figures LibreMTD has no label for: ${other.rows.map { it.label }}"
+                            }
+                        }
+
+                        Platform.runLater {
+                            apply(FinalDeclState.AwaitingConfirm(summary, sections))
                             onStatusChange("Review calculation and confirm")
                         }
                     }

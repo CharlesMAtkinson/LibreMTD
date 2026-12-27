@@ -136,6 +136,11 @@ object Config {
     // Individual Calculations API 9.0 trigger scenarios (POST …/trigger/{calculationType}):
     //   DEFAULT, SUBMISSION_FAILED, TAX_YEAR_NOT_SUPPORTED, …
     //
+    // Individual Calculations API 9.0 tax liability summary scenarios
+    // (GET …/{calculationId}/tax-liability-summary, 2026-27 onwards):
+    //   DEFAULT, NOT_FOUND, CALCULATION_TYPE_NOT_SUPPORTED
+    //   A scenario valid for the trigger or the final declaration is not valid here.
+    //
     // Individual Calculations API 9.0 final declaration scenarios (POST …/{calculationId}/final-declaration):
     //   DEFAULT, OUTSIDE_AMENDMENT_WINDOW, FINAL_DECLARATION_IN_PROGRESS,
     //   FINAL_DECLARATION_RECEIVED, FINAL_DECLARATION_TAX_YEAR, INCOME_SOURCES_CHANGED,
@@ -199,6 +204,19 @@ object Config {
      */
     val sandboxCalcScenario: String? by lazy {
         System.getenv("HMRC_SANDBOX_CALC_SCENARIO")?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Gov-Test-Scenario for Retrieve a Self Assessment Tax Liability Summary,
+     * which the final declaration retrieves for 2026-27 onwards, after the
+     * intent-to-finalise calculation. Null → DEFAULT, which succeeds. Values:
+     * NOT_FOUND and CALCULATION_TYPE_NOT_SUPPORTED, which stop the final
+     * declaration (LibreMTD will not let the user declare without seeing the
+     * summary), and so test the Retry button. Not the same table as the
+     * calculation's: a scenario valid there is rejected here.
+     */
+    val sandboxLiabilitySummaryScenario: String? by lazy {
+        System.getenv("HMRC_SANDBOX_LIABILITY_SUMMARY_SCENARIO")?.takeIf { it.isNotBlank() }
     }
 
     /**
