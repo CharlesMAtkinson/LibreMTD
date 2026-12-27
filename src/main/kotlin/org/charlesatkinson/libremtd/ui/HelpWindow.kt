@@ -66,7 +66,7 @@ object HelpWindow {
         ThemeManager.apply(scene, prefs)
 
         val newStage = Stage().apply {
-            title = "LibreMTD Help"
+            title = "LibreMTD help"
             this.scene = scene
         }
 

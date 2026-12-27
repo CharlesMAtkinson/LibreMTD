@@ -104,7 +104,7 @@ class ObligationsSection(
         }
 
         return buildSection(
-            title    = "Quarterly Obligations — $taxYear",
+            title    = "Quarterly obligations – $taxYear",
             infoText = "HMRC's record of which quarterly submissions it has received for this tax year. " +
                     "All four quarters must show Fulfilled before you can make a final declaration. " +
                     "This table refreshes automatically when you change tax year, submit, or revisit " +
@@ -157,12 +157,12 @@ class ObligationsSection(
             val settings = withContext(Dispatchers.IO) { settingsRepository.load(userId) }
             val nino = settings?.nino?.takeIf { it.isNotBlank() } ?: run {
                 logger.warn { "ObligationsSection.refresh: skipped — NINO not set" }
-                showStatusAfterMinDisplay("NINO not set — go to Settings", "status-error")
+                showStatusAfterMinDisplay("NINO not set – go to Settings", "status-error")
                 return@launch
             }
             val client = getApiClient() ?: run {
                 logger.warn { "ObligationsSection.refresh: skipped — API client returned null" }
-                showStatusAfterMinDisplay("Could not connect — check Settings", "status-error")
+                showStatusAfterMinDisplay("Could not connect – check Settings", "status-error")
                 return@launch
             }
 

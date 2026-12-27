@@ -51,7 +51,7 @@ fun previousCompletedTaxYear(): String {
  *   says so plainly and does not suggest switching to it, since there is
  *   nowhere to switch to.
  * - [derivedTaxYear] is later than the latest currently-offered year: this
- *   is a genuinely different situation from "too early" — the tax year
+ *   is a genuinely different situation from "too early" - the tax year
  *   simply has not started yet, going by today's date — so it gets its
  *   own wording rather than reusing "supported tax years start from …",
  *   which would be true but misleading here.

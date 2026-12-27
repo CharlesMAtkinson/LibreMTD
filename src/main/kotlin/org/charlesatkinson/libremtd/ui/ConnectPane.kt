@@ -142,7 +142,7 @@ class ConnectPane(
     private fun buildUI(): VBox =
         VBox(16.0).apply {
             children.addAll(
-                wrappingLabel("HMRC Connection").apply {
+                wrappingLabel("HMRC connection").apply {
                     style = "-fx-font-size: 22px; -fx-font-weight: bold;"
                 },
                 wrappingLabel(
@@ -212,7 +212,7 @@ class ConnectPane(
                 if (settings == null || settings.clientId.isBlank()) {
                     Platform.runLater {
                         onMtdStatusChange(MtdConnectionStatus.Error)
-                        onStatusChange("Enter Client ID and Secret in Settings first")
+                        onStatusChange("Enter Client ID and client secret in Settings first")
                     }
                     return@launch
                 }

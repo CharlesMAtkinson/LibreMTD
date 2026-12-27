@@ -227,7 +227,7 @@ class IncomeSavingsPane(
         else if (amount <= 0)            errors += "Amount must be greater than zero."
 
         if (errors.isNotEmpty()) {
-            Dialogs.showError(errors.joinToString("\n"), title = "Validation Error")
+            Dialogs.showError(errors.joinToString("\n"), title = "Validation error")
             return
         }
 
@@ -334,7 +334,7 @@ class IncomeSavingsPane(
         else if (amount <= 0)            errors += "Amount must be greater than zero."
 
         if (errors.isNotEmpty()) {
-            Dialogs.showError(errors.joinToString("\n"), title = "Validation Error")
+            Dialogs.showError(errors.joinToString("\n"), title = "Validation error")
             return
         }
 

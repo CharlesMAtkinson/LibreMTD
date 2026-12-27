@@ -204,7 +204,7 @@ internal fun showCumulativeOutcome(
         is CumulativeOutcome.Refused -> {
             val suffix = if (outcome.statusCode == 0) "" else " – HTTP ${outcome.statusCode}"
             show("Failed$suffix", "status-error", "The $what submission failed$suffix")
-            Dialogs.showError(outcome.message, title = "Submission Failed$suffix")
+            Dialogs.showError(outcome.message, title = "Submission failed$suffix")
         }
         is CumulativeOutcome.Unknown -> {
             show("Outcome unknown", "status-warning", "The $what submission outcome is unknown")

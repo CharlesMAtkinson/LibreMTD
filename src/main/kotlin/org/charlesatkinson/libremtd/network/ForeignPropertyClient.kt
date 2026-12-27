@@ -109,7 +109,7 @@ class ForeignPropertyClient(private val apiClient: HmrcApiClient) {
         )
 
         if (response == null) {
-            val msg = "Network error — could not reach HMRC. Check your internet connection."
+            val msg = "Network error – could not reach HMRC. Check your internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }
@@ -180,7 +180,7 @@ class ForeignPropertyClient(private val apiClient: HmrcApiClient) {
         )
 
         if (response == null) {
-            val msg = "Network error — could not reach HMRC. Check your internet connection."
+            val msg = "Network error – could not reach HMRC. Check your internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }
@@ -197,7 +197,7 @@ class ForeignPropertyClient(private val apiClient: HmrcApiClient) {
 
     /**
      * Calls Update Foreign Property Details with an endDate/endReason, which
-     * is how a foreign property is "ended" on HMRC's side — there is no
+     * is how a foreign property is "ended" on HMRC's side - there is no
      * separate delete endpoint. [taxYear] must be the tax year the property
      * was originally registered under (see [ForeignPropertyClient.create]),
      * not necessarily the tax year [endDate] falls in.
@@ -237,7 +237,7 @@ class ForeignPropertyClient(private val apiClient: HmrcApiClient) {
         )
 
         if (response == null) {
-            val msg = "Network error — could not reach HMRC. Check your internet connection."
+            val msg = "Network error – could not reach HMRC. Check your internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }

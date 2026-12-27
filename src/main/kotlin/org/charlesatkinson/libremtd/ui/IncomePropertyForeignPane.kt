@@ -260,7 +260,7 @@ class IncomePropertyForeignPane(
             return
         }
 
-        validationErrors()?.let { Dialogs.showError(it, title = "Validation Error"); return }
+        validationErrors()?.let { Dialogs.showError(it, title = "Validation error"); return }
 
         val category = categoryPicker.value!!
         val amount   = amountField.text.trim().toDouble()
@@ -349,7 +349,7 @@ class IncomePropertyForeignPane(
             return
         }
 
-        validationErrors()?.let { Dialogs.showError(it, title = "Validation Error"); return }
+        validationErrors()?.let { Dialogs.showError(it, title = "Validation error"); return }
 
         val category = categoryPicker.value!!
         val amount   = amountField.text.trim().toDouble()

@@ -77,10 +77,10 @@ internal data class ObligationsProblem(val title: String, val message: String)
 internal fun obligationsProblem(taxYear: String, obligations: List<Obligation>): ObligationsProblem? {
     if (obligations.isEmpty()) {
         return ObligationsProblem(
-            title   = "Declaration Cannot Proceed – Obligations Not Loaded",
+            title   = "Declaration cannot proceed – obligations not loaded",
             message = "LibreMTD has no quarterly obligations for $taxYear to check. They may still be " +
                     "loading, you may not be connected to HMRC, or HMRC may have returned none.\n\n" +
-                    "Wait for the Quarterly Obligations table to fill, or click its Refresh button, " +
+                    "Wait for the Quarterly obligations table to fill, or click its Refresh button, " +
                     "then try again. A final declaration cannot be made until LibreMTD has seen that " +
                     "every quarter is fulfilled.",
         )
@@ -90,7 +90,7 @@ internal fun obligationsProblem(taxYear: String, obligations: List<Obligation>):
     if (unfulfilled.isEmpty()) return null
 
     return ObligationsProblem(
-        title   = "Declaration Cannot Proceed – Obligations Not Fulfilled",
+        title   = "Declaration cannot proceed – obligations not fulfilled",
         message = "${unfulfilled.size} quarter(s) are not yet fulfilled:\n\n" +
                 unfulfilled.joinToString("\n") { "  ${it.periodKey}" } +
                 "\n\nSubmit to HMRC for each open quarter before making your final declaration.",
@@ -119,16 +119,16 @@ internal fun connectionProblem(
     val advice = "A final declaration has several steps, and LibreMTD cannot continue if the " +
             "connection runs out part way.\n\n" +
             "Choose HMRC > Connect, click Disconnect if it is offered, then Connect, and sign in " +
-            "to HMRC then restart the Final declaration."
+            "to HMRC then restart the final declaration."
 
     return if (until == null) {
         ObligationsProblem(
-            title   = "Declaration Cannot Proceed – Not Connected",
+            title   = "Declaration cannot proceed – not connected",
             message = "LibreMTD is not connected to HMRC.\n\n$advice",
         )
     } else {
         ObligationsProblem(
-            title   = "Declaration Cannot Proceed – Connection Too Short",
+            title   = "Declaration cannot proceed – connection too short",
             message = "Your HMRC connection lets LibreMTD start actions only until " +
                     "${until.format(DateTimeFormatter.ofPattern("HH:mm"))}, which is less than " +
                     "${required.toMinutes()} minutes from now.\n\n$advice",
@@ -356,14 +356,14 @@ class FinalDeclarationSection(
         StateMachine(taxYear, dynamicArea).start()
 
         return buildSection(
-            title    = "Final Declaration – $taxYear",
+            title    = "Final declaration – $taxYear",
             infoText = normalizeText(
                 """
                     Submits your self assessment final declaration to HMRC for the $taxYear
                     tax year. All four quarterly obligations must be fulfilled before HMRC will
                     accept the declaration, and LibreMTD must have loaded them: if the
-                    Quarterly Obligations table is empty, wait for it to fill or click Refresh.
-                    You may want to review your figures in the Tax Summary pane before
+                    Quarterly obligations table is empty, wait for it to fill or click Refresh.
+                    You may want to review your figures in the Tax summary pane before
                     proceeding.
                     {NL}{NL}
                     You are first asked whether you want to make accounting adjustments. Only
@@ -776,7 +776,7 @@ class FinalDeclarationSection(
         private fun buildHintShown(): VBox {
             val hint = hintLabel(
                 "Before continuing, you may want to review your figures in the " +
-                        "Tax Summary pane. When you click Continue, LibreMTD checks that your " +
+                        "Tax summary pane. When you click Continue, LibreMTD checks that your " +
                         "quarterly obligations are loaded and fulfilled and asks whether you want " +
                         "to make accounting adjustments. It then requests a final tax calculation " +
                         "from HMRC and shows you the key figures for confirmation before anything " +

@@ -201,7 +201,7 @@ class SettingsPane(
                     button       = this,
                     field        = businessIdUkField,
                     what         = "Business ID",
-                    failureTitle = "Fetch Business ID Failed",
+                    failureTitle = "Fetch business ID failed",
                     fetch        = { client, nino, context, scenario ->
                         client.fetchUkPropertyBusinessId(nino = nino, context = context, testScenario = scenario)
                     },
@@ -218,7 +218,7 @@ class SettingsPane(
                     button       = this,
                     field        = businessIdForeignField,
                     what         = "Foreign property business ID",
-                    failureTitle = "Fetch Foreign Business ID Failed",
+                    failureTitle = "Fetch foreign business ID failed",
                     fetch        = { client, nino, context, scenario ->
                         client.fetchForeignPropertyBusinessId(nino = nino, context = context, testScenario = scenario)
                     },
@@ -256,16 +256,16 @@ class SettingsPane(
             prefWidth  = 340.0
         }
         clientSecretField.apply {
-            promptText = "Client Secret"
+            promptText = "Client secret"
             prefWidth  = 340.0
         }
 
         return buildSection(
-            title = "HMRC Developer credentials",
+            title = "HMRC developer credentials",
             hint  = "Sandbox / developer use only – not required in production",
             rows  = listOf(
                 buildRow("Client ID",     clientIdField),
-                buildRow("Client Secret", clientSecretField),
+                buildRow("Client secret", clientSecretField),
             ),
         )
     }
@@ -351,7 +351,7 @@ class SettingsPane(
         }
 
         if (!TokenStore.isConnected()) {
-            Dialogs.showError("Connect to HMRC first via HMRC Connect.")
+            Dialogs.showError("Connect to HMRC first via HMRC > Connect.")
             return
         }
 
@@ -363,7 +363,7 @@ class SettingsPane(
             try {
                 val client = getApiClient()
                 if (client == null) {
-                    Dialogs.showError("Save your Client ID and Secret first.")
+                    Dialogs.showError("Save your Client ID and client secret first.")
                     return@launch
                 }
 

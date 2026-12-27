@@ -61,7 +61,7 @@ class ForeignCumulativeSubmitSection(
         }
 
         return buildSection(
-            title    = "Submit Foreign Property to HMRC – $taxYear",
+            title    = "Submit foreign property to HMRC – $taxYear",
             infoText = normalizeText(
                 """
                     Submits your year-to-date foreign property income and expenses to HMRC,

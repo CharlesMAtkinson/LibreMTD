@@ -32,6 +32,8 @@ import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 
 private val logger = KotlinLogging.logger {}
 
+private const val SOURCE_URL = "https://github.com/CharlesMAtkinson/LibreMTD"
+
 class HelpPane(
     private val userId: Int,
     initialTopic: Topic = Topic.Introduction
@@ -42,7 +44,7 @@ class HelpPane(
         Introduction("Introduction"),
         // OVERVIEW
         Dashboard("Dashboard"),
-        TaxSummary("Tax Summary"),
+        TaxSummary("Tax summary"),
         // SUBMIT DATA
         DividendIncome("Income (dividends)"),
         PropertyIncome("Income (property)"),
@@ -50,11 +52,11 @@ class HelpPane(
         Expenses("Expenses"),
         Submissions("Submissions"),
         // ACCOUNT
-        HmrcConnect("HMRC Connect"),
+        HmrcConnect("Connect"),
         Properties("Properties"),
         Settings("Settings"),
         // FILE
-        ExportImport("Export & Import"),
+        ExportImport("Export and import"),
         // OTHER
         About("About LibreMTD"),
     }
@@ -171,8 +173,8 @@ class HelpPane(
             Topic.Dashboard     -> buildPlaceholderPane("Dashboard",
                 "The Dashboard gives an at-a-glance view of your estimated tax liability, " +
                         "next submission deadline, and how many quarterly updates you have submitted.")
-            Topic.TaxSummary    -> buildPlaceholderPane("Tax Summary",
-                "Tax Summary retrieves HMRC's latest calculation of your Income Tax and " +
+            Topic.TaxSummary    -> buildPlaceholderPane("Tax summary",
+                "Tax summary retrieves HMRC's latest calculation of your Income Tax and " +
                         "National Insurance contributions for the selected tax year.")
             Topic.DividendIncome -> buildPlaceholderPane("Income (dividends)",normalizeText(
                 """
@@ -180,9 +182,9 @@ class HelpPane(
                      {NL}{NL}
                      The pane has three sections. UK dividends from companies and funds covers cash
                      dividends from UK companies and dividends from UK unit trusts and OEICs (shown on 
-                     fund platform tax certificates). UK dividends - special types covers stock dividends 
+                     fund platform tax certificates). UK dividends – special types covers stock dividends 
                      (shares received instead of cash), redeemable shares, bonus issues of securities, and 
-                     close company loans written off - these arise in unusual circumstances. Foreign 
+                     close company loans written off – these arise in unusual circumstances. Foreign 
                      dividends covers dividends from overseas companies and dividend income received 
                      whilst abroad; each entry is per country and requires the taxable amount; other fields 
                      are optional.
@@ -193,8 +195,7 @@ class HelpPane(
             )
             )
             Topic.PropertyIncome -> buildPlaceholderPane("Income (property)",
-                "Record rental income for each property and period.  " +
-                        "Furnished holiday lettings and standard residential lettings are both supported.")
+                "Record rental income for each property and period.")
             Topic.SavingsIncome  -> buildPlaceholderPane("Income (savings)",
                 "Record interest from bank accounts, building societies, and other savings sources.")
             Topic.Expenses      -> buildPlaceholderPane("Expenses",
@@ -202,17 +203,16 @@ class HelpPane(
                         "The consolidated expenses scheme is not supported so all expenses are assigned " +
                         "to a category.")
             Topic.Submissions   -> buildPlaceholderPane("Submissions",
-                "Submit quarterly updates, End of Period Statements (EOPS), and the Final " +
-                        "Declaration to HMRC via the MTD API.")
-            Topic.HmrcConnect   -> buildPlaceholderPane("HMRC Connect",
+                "Submit quarterly updates and the final declaration to HMRC via the MTD API.")
+            Topic.HmrcConnect   -> buildPlaceholderPane("Connect",
                 "Authorise LibreMTD to communicate with HMRC using OAuth 2.0. " +
-                        "Your user name and password is never stored. " +
+                        "Your user name and password are never stored. " +
                         "An access token is valid for four hours. For convenience it is kept in the database. " +
                         "To remove a valid access token from the database, click the Disconnect button.")
             Topic.Properties    -> buildPlaceholderPane("Properties",
                 "Add and manage the rental properties you report under MTD ITSA.")
             Topic.Settings      -> buildPlaceholderPane("Settings",
-                "Configure your HMRC Client ID, Client Secret, and National Insurance number (NINO).")
+                "Configure your HMRC Client ID, client secret, and National Insurance number (NINO).")
             Topic.ExportImport  -> buildExportImportPane()
             Topic.About         -> buildAboutPane()
         }
@@ -234,22 +234,21 @@ class HelpPane(
         VBox(14.0).apply {
             padding = Insets(8.0)
             children.addAll(
-                heading("LibreMTD - Introduction"),
+                heading("LibreMTD – introduction"),
                 body(
                     "LibreMTD is free and open-source software (FOSS) for submitting " +
-                            "quarterly updates and end-of-period statements to HMRC under " +
+                            "quarterly updates and final declarations to HMRC under " +
                             "Making Tax Digital for Income Tax Self Assessment (MTD ITSA)."
                 ),
                 subheading("What LibreMTD supports"),
-                body("Property income - record rental income and allowable expenses for " +
-                        "furnished and unfurnished UK residential lettings, including furnished " +
-                        "holiday lettings.  " +
+                body("Property income – record rental income and allowable expenses for " +
+                        "UK and foreign property lettings.  " +
                         "The property income allowance and rent-a-room schemes are not supported."
                 ),
-                body("Dividend income - record dividends received from UK and overseas companies."),
-                body("Savings income - record interest from UK bank and building society accounts."),
-                body("Submissions - submit quarterly updates for 6 April to 5 April tax years " +
-                        "and the final declaration directly to HMRC"),
+                body("Dividend income – record dividends received from UK and overseas companies."),
+                body("Savings income – record interest from UK bank and building society accounts."),
+                body("Submissions – submit quarterly updates for 6 April to 5 April tax years " +
+                        "and the final declaration directly to HMRC."),
                 subheading("Copying user interface text"),
                 body("Text in this window and dynamic text such as error messages may be copied by " +
                         "context clicking the text and choosing Copy.  The whole of the text is copied."),
@@ -297,12 +296,12 @@ class HelpPane(
                         "computer.  HMRC's fraud prevention headers require them to stay the same " +
                         "from one run to the next."),
                 subheading("Free and open source (FOSS)"),
-                body("LibreMTD is distributed under the GNU General Public Licence v3 (GPL-3.0). " +
+                body("LibreMTD is distributed under the GNU General Public License v3 (GPL-3.0). " +
                         "You are free to use, study, modify and redistribute it. The source code is available at:"),
-                hyperlink("https://github.com/charlesatkinson/libremtd"),
+                hyperlink(SOURCE_URL),
                 subheading("Disclaimer"),
                 body("LibreMTD is independent software. It is not affiliated with, endorsed by, " +
-                        "or supported by HMRC. Tax rules change - always verify your figures and " +
+                        "or supported by HMRC. Tax rules change – always verify your figures and " +
                         "submission obligations against current guidance on gov.uk. " +
                         "LibreMTD does not provide tax advice."),
             )
@@ -312,7 +311,7 @@ class HelpPane(
         VBox(14.0).apply {
             padding = Insets(8.0)
             children.addAll(
-                heading("Export & Import"),
+                heading("Export and import"),
                 body("Entries can be exported to a spreadsheet, added to or changed there, and " +
                         "imported back. Spreadsheet data entry is often quicker than the entry " +
                         "forms in LibreMTD."),
@@ -368,10 +367,10 @@ class HelpPane(
                 infoRow("OS",       "${System.getProperty("os.name")} ${System.getProperty("os.version")}"),
                 Separator(),
                 body("Source code and issue tracker:"),
-                hyperlink("https://github.com/CharlesMAtkinson/LibreMTD"),
+                hyperlink(SOURCE_URL),
                 Separator(),
                 subheading("Licence"),
-                body("LibreMTD is distributed under the GNU General Public Licence v3."),
+                body("LibreMTD is distributed under the GNU General Public License v3."),
                 hyperlink("https://www.gnu.org/licenses/gpl-3.0.html"),
             )
         }

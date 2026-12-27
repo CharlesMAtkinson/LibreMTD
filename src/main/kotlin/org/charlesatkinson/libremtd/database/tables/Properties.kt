@@ -47,7 +47,7 @@ object Properties : Table("properties") {
     // deliberately not the same thing as removal. See PropertyRepository.end().
     val endedAt               = text("ended_at").nullable()
 
-    // Legacy "soft delete" marker. New code must never set this — genuine
+    // Legacy "soft delete" marker. New code must never set this - genuine
     // removal is now a hard DELETE via PropertyRepository.remove(), and
     // ending a letting is recorded in endedAt instead. Retained (rather than
     // dropped) purely so the column still exists for any row a future

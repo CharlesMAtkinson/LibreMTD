@@ -29,8 +29,8 @@ class DashboardPane {
     private fun buildUI(): VBox {
         val cards = HBox(16.0).apply {
             children.addAll(
-                buildCard("Estimated tax",         "£ —",    "Submit quarterly updates to calculate"),
-                buildCard("Next deadline",         "—",      "Load obligations to see upcoming dates"),
+                buildCard("Estimated tax",         "£ –",    "Submit quarterly updates to calculate"),
+                buildCard("Next deadline",         "–",      "Load obligations to see upcoming dates"),
                 buildCard("Submissions this year", "0 of 4", "Quarterly updates submitted to HMRC"),
             )
         }

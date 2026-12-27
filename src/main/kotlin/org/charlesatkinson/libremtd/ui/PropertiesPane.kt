@@ -75,13 +75,13 @@ private const val FTCR_EXPLANATION =
             "relief you'd be entitled to, depends on the tax you paid abroad and any double " +
             "taxation agreement between the UK and the property's country – there's no simple " +
             "yes/no default answer. See HMRC's helpsheet HS263 to work it out.\n\n" +
-            "You can change this at any time before your Final Declaration for the tax year – " +
+            "You can change this at any time before your final declaration for the tax year – " +
             "each quarterly submission replaces the previous one, so an earlier choice isn't locked in."
 
 private const val END_LETTING_EXPLANATION =
     "End letting is available for a property which is still being let. It marks the property " +
             "as ended. Its income and expense entries are kept, and can still be reviewed and " +
-            "amended until your Final Declaration. For a foreign property registered with HMRC, " +
+            "amended until your final declaration. For a foreign property registered with HMRC, " +
             "HMRC is told as well."
 
 private const val DELETE_EXPLANATION =
@@ -889,7 +889,7 @@ class PropertiesPane(
         if (years.isEmpty()) {
             Dialogs.showError(
                 "There are no open tax years for this property – either none are recorded yet, " +
-                        "or every year this property applies to has already had a Final Declaration made.",
+                        "or every year this property applies to has already had a final declaration made.",
                 title = "No open tax years",
             )
             return
@@ -1278,7 +1278,7 @@ class PropertiesPane(
             headerText  = "End the letting of ${selected.address}?"
             contentText = "This will mark the property as ended. Existing income and expense " +
                     "entries for this property are retained and remain available for review " +
-                    "and amendment until you make your Final Declaration."
+                    "and amendment until you make your final declaration."
         }.showAndWait().map { it.buttonData == ButtonBar.ButtonData.OK_DONE }.orElse(false)
 
         if (!confirmed) return

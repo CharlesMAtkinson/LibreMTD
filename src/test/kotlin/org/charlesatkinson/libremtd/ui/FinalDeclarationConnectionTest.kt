@@ -55,6 +55,6 @@ class FinalDeclarationConnectionTest {
         val problem = connectionProblem(null, now, required)
 
         assertNotNull(problem)
-        assertTrue(problem!!.title.contains("Not Connected"), problem.title)
+        assertTrue(problem!!.title.contains("not connected"), problem.title)
     }
 }

@@ -295,7 +295,7 @@ class IndividualCalculationsClient(private val apiClient: HmrcApiClient) {
         )
 
         if (triggerResponse == null) {
-            val msg = "Network error triggering calculation — check internet connection."
+            val msg = "Network error triggering calculation – check internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }

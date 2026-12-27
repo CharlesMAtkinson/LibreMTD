@@ -170,7 +170,7 @@ class LoginScreen(
         }
 
         formBox.children.addAll(
-            Label("Sign In").apply {
+            Label("Sign in").apply {
                 styleClass.add("login-form-title")
             },
             usernameField,
@@ -444,7 +444,7 @@ class RegisterDialog(ownerStage: Stage) : Dialog<Pair<String, String>>() {
     init {
         initOwner(ownerStage)
 
-        title = "Register New Account"
+        title = "Register new account"
         headerText = "Create a new LibreMTD account"
 
         hintLabel.apply {
@@ -468,7 +468,7 @@ class RegisterDialog(ownerStage: Stage) : Dialog<Pair<String, String>>() {
         grid.add(Label("Password:"), 0, 1)
         grid.add(passwordField, 1, 1)
 
-        grid.add(Label("Confirm Password:"), 0, 2)
+        grid.add(Label("Confirm password:"), 0, 2)
         grid.add(confirmPasswordField, 1, 2)
 
         grid.add(hintLabel, 0, 3, 2, 1)

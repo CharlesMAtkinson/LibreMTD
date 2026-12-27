@@ -54,15 +54,15 @@ class TaxSummaryPane(
     // Initialise eagerly so the button can never fire with an uninitialised value.
     private var currentTaxYear: String = previousCompletedTaxYear()
 
-    private val totalIncomeLabel       = wrappingLabel("—")
-    private val totalDeductionsLabel   = wrappingLabel("—")
-    private val personalAllowanceLabel = wrappingLabel("—")
-    private val taxableIncomeLabel     = wrappingLabel("—")
-    private val incomeTaxLabel         = wrappingLabel("—")
-    private val class4NicLabel         = wrappingLabel("—")
-    private val totalLiabilityLabel    = wrappingLabel("—")
-    private val calculationIdLabel     = wrappingLabel("—")
-    private val calculationTypeLabel   = wrappingLabel("—")
+    private val totalIncomeLabel       = wrappingLabel("–")
+    private val totalDeductionsLabel   = wrappingLabel("–")
+    private val personalAllowanceLabel = wrappingLabel("–")
+    private val taxableIncomeLabel     = wrappingLabel("–")
+    private val incomeTaxLabel         = wrappingLabel("–")
+    private val class4NicLabel         = wrappingLabel("–")
+    private val totalLiabilityLabel    = wrappingLabel("–")
+    private val calculationIdLabel     = wrappingLabel("–")
+    private val calculationTypeLabel   = wrappingLabel("–")
 
     // Hint label for the Tax & NICs section — updated whenever a result arrives.
     private val taxSectionHint = hintLabel("Estimated liability for $currentTaxYear").apply {
@@ -82,7 +82,7 @@ class TaxSummaryPane(
         if (year != currentTaxYear) {
             currentTaxYear = year
             clearSummaryLabels()
-            inlineStatus.text = "Tax year changed — click the button to fetch calculation."
+            inlineStatus.text = "Tax year changed – click the button to fetch calculation."
         } else {
             currentTaxYear = year
         }
@@ -96,7 +96,7 @@ class TaxSummaryPane(
         val content = VBox(20.0).apply {
             padding = Insets(4.0)
             children.addAll(
-                wrappingLabel("Tax Summary").apply {
+                wrappingLabel("Tax summary").apply {
                     style = "-fx-font-size: 22px; -fx-font-weight: bold;"
                 },
                 hintLabel(
@@ -148,7 +148,7 @@ class TaxSummaryPane(
 
     private fun buildIncomeSection(): VBox {
         return buildSection(
-            title    = "Income & Allowances",
+            title    = "Income and allowances",
             hintNode = hintLabel("Figures from the HMRC calculation").apply {
                 style = "-fx-font-size: 11px;"
             },
@@ -178,7 +178,7 @@ class TaxSummaryPane(
 
     private fun buildMetadataSection(): VBox {
         return buildSection(
-            title    = "Calculation Details",
+            title    = "Calculation details",
             hintNode = hintLabel("Technical reference from HMRC").apply {
                 style = "-fx-font-size: 11px;"
             },
@@ -210,7 +210,7 @@ class TaxSummaryPane(
                 if (!TokenStore.isConnected()) {
                     Platform.runLater {
                         refreshBtn.isDisable = false
-                        inlineStatus.text    = "Not connected to HMRC — use HMRC Connect first"
+                        inlineStatus.text    = "Not connected to HMRC – use HMRC > Connect first"
                         onStatusChange("Not connected to HMRC")
                     }
                     logger.warn { "Tax calculation aborted: token missing or expired" }
@@ -220,7 +220,7 @@ class TaxSummaryPane(
                 val client = getApiClient() ?: run {
                     Platform.runLater {
                         refreshBtn.isDisable = false
-                        inlineStatus.text    = "Client ID / Secret not configured — check Settings"
+                        inlineStatus.text    = "Client ID or client secret not configured – check Settings"
                         onStatusChange("API client not available")
                     }
                     logger.warn { "Tax calculation aborted: API client unavailable" }
@@ -233,7 +233,7 @@ class TaxSummaryPane(
                 val nino = settings?.nino?.takeIf { it.isNotBlank() } ?: run {
                     Platform.runLater {
                         refreshBtn.isDisable = false
-                        inlineStatus.text    = "NINO not set — add it in Settings"
+                        inlineStatus.text    = "NINO not set – add it in Settings"
                         onStatusChange("NINO not configured")
                     }
                     logger.warn { "Tax calculation aborted: NINO not configured" }
@@ -286,7 +286,7 @@ class TaxSummaryPane(
                 logger.error(e) { "Unexpected error during tax calculation for $taxYear" }
                 Platform.runLater {
                     refreshBtn.isDisable = false
-                    inlineStatus.text    = "Unexpected error — see log for details"
+                    inlineStatus.text    = "Unexpected error – see log for details"
                     onStatusChange("Tax calculation error")
                 }
             }
@@ -298,7 +298,7 @@ class TaxSummaryPane(
             totalIncomeLabel, totalDeductionsLabel, personalAllowanceLabel,
             taxableIncomeLabel, incomeTaxLabel, class4NicLabel,
             totalLiabilityLabel, calculationIdLabel, calculationTypeLabel,
-        ).forEach { it.text = "—" }
+        ).forEach { it.text = "–" }
     }
 
     private fun formatGbp(amount: Double) = "£%,.2f".format(amount)

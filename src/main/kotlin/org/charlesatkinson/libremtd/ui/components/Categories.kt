@@ -56,7 +56,7 @@ enum class ExpenseCategory(val label: String, val dbKey: String) {
 /**
  * Income categories for foreign property letting (HMRC Property Business
  * API v6.0 foreign property cumulative endpoint). dbKeys deliberately match
- * the HMRC JSON field names, and are NOT prefixed "Foreign" — propertyId
+ * the HMRC JSON field names, and are NOT prefixed "Foreign" - propertyId
  * already disambiguates foreign entries from UK ones in the shared
  * ExpenseEntries/IncomePropertyEntries tables (via Properties.propertyType).
  * rentIncome is nested as { rentAmount } in the HMRC payload; here it's

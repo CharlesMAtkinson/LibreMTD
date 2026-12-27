@@ -312,7 +312,7 @@ class DividendIncomePane(
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {
@@ -405,7 +405,7 @@ class DividendIncomePane(
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {
@@ -571,7 +571,7 @@ class DividendIncomePane(
                     infoPopup("The date the dividend was paid, in format YYYY-MM-DD (e.g. 2025-07-15)."),
                     scalarCategoryPicker,
                     infoPopup(
-                        "Select 'Stock Dividend' when a company issues new shares instead of paying cash. "+
+                        "Select 'Stock dividend' when a company issues new shares instead of paying cash. "+
                                 "The shareholder receives shares whose market value is taxable as income." +
                                 "\n\n" +
                                 "Select 'Redeemable shares' for proceeds from shares that are redeemed by the " +
@@ -614,7 +614,7 @@ class DividendIncomePane(
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {
@@ -707,7 +707,7 @@ class DividendIncomePane(
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {
@@ -949,7 +949,7 @@ class DividendIncomePane(
         else if (taxable == null)         errors += "Taxable amount must be a number."
         else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {
@@ -1063,7 +1063,7 @@ class DividendIncomePane(
         else if (taxable == null)         errors += "Taxable amount must be a number."
         else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
 
-        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation Error"); return }
+        if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
         val derivedTaxYear = taxYearForDate(dateText)
         if (derivedTaxYear != currentTaxYear) {

@@ -145,7 +145,7 @@ class ImportSpreadsheetPane(
         val chooser = FileChooser().apply {
             title = "Select .xlsx spreadsheet to import"
             extensionFilters.add(
-                FileChooser.ExtensionFilter("LibreOffice / Excel Spreadsheet (*.xlsx)", "*.xlsx")
+                FileChooser.ExtensionFilter("LibreOffice / Excel spreadsheet (*.xlsx)", "*.xlsx")
             )
             prefs.lastExportDir?.let { initialDirectory = File(it) }
         }

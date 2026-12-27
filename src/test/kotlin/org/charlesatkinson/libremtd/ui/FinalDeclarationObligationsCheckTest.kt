@@ -58,7 +58,7 @@ class FinalDeclarationObligationsCheckTest {
         assertTrue(problem.message.contains("2026-27"))
         assertTrue(problem.message.contains("Refresh"))
         assertTrue(problem.message.contains("not be connected") || problem.message.contains("not connected"))
-        assertTrue(problem.title.contains("Not Loaded"))
+        assertTrue(problem.title.contains("not loaded"))
     }
 
     // ── not fulfilled ─────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ class FinalDeclarationObligationsCheckTest {
             allFulfilled().dropLast(1) + obligation("#004", ObligationStatus.Open),
         )!!
 
-        assertTrue(problem.title.contains("Not Fulfilled"))
+        assertTrue(problem.title.contains("not fulfilled"))
         assertTrue(problem.message.contains("1 quarter(s) are not yet fulfilled"))
         assertTrue(problem.message.contains("#004"))
         assertFalse(problem.message.contains("#001"))

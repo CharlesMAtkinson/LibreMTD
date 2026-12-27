@@ -245,7 +245,7 @@ class ExportSpreadsheetPane(
         val chooser = FileChooser().apply {
             title = "Save .xlsx spreadsheet file"
             extensionFilters.add(
-                FileChooser.ExtensionFilter("LibreOffice / Excel Spreadsheet (*.xlsx)", "*.xlsx")
+                FileChooser.ExtensionFilter("LibreOffice / Excel spreadsheet (*.xlsx)", "*.xlsx")
             )
             prefs.lastExportDir?.let { initialDirectory = File(it) }
             initialFileName = if (choice.table != null)

@@ -75,7 +75,7 @@ class BusinessDetailsClient(private val apiClient: HmrcApiClient) {
         )
 
         if (response == null) {
-            val msg = "Network error — could not reach HMRC. Check your internet connection."
+            val msg = "Network error – could not reach HMRC. Check your internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }
@@ -130,7 +130,7 @@ class BusinessDetailsClient(private val apiClient: HmrcApiClient) {
         )
 
         if (response == null) {
-            val msg = "Network error — could not reach HMRC. Check your internet connection."
+            val msg = "Network error – could not reach HMRC. Check your internet connection."
             logger.error { msg }
             return ApiResult.Failure(msg)
         }

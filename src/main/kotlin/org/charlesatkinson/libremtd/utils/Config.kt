@@ -42,7 +42,7 @@ object Config {
         val props = Properties()
         try {
             // NOTE: must use Config::class.java explicitly here, not a bare
-            // "javaClass" inside a Properties().apply{} block — inside apply,
+            // "javaClass" inside a Properties().apply{} block - inside apply,
             // the receiver is the Properties instance itself, so an
             // unqualified javaClass would resolve to Properties::class.java
             // (a core JDK class) rather than Config's, silently searching

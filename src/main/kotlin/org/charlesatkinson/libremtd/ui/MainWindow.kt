@@ -79,17 +79,17 @@ enum class NavDestination(val label: String, val navLabel: String = label) {
     DividendIncome("Income (dividends)", navLabel = "Dividends"),
     ExpensesPropertyUk("Expenses (property, UK)", navLabel = "UK property"),
     ExpensesPropertyForeign("Expenses (property, foreign)", navLabel = "Foreign property"),
-    ExportSpreadsheet("Export Spreadsheet"),
+    ExportSpreadsheet("Export spreadsheet"),
     HmrcConnect("Connect"),
-    HmrcLinks("HMRC Links"),
-    ImportSpreadsheet("Import Spreadsheet"),
+    HmrcLinks("HMRC links"),
+    ImportSpreadsheet("Import spreadsheet"),
     IncomePropertyUk("Income (property, UK)", navLabel = "UK property"),
     IncomePropertyForeign("Income (property, foreign)", navLabel = "Foreign property"),
     Properties("Properties", navLabel = "Manage"),
     SavingsIncome("Income (savings)", navLabel = "Savings"),
     Settings("Settings"),
     Submissions("Submissions"),
-    TaxSummary("Tax Summary"),
+    TaxSummary("Tax summary"),
 }
 
 // Destinations whose panes must not be cached because they depend on
@@ -284,7 +284,7 @@ class MainWindow(
         }
 
         if (settings == null || settings.clientId.isBlank()) {
-            setStatus("Enter Client ID and Secret in Settings first")
+            setStatus("Enter Client ID and client secret in Settings first")
             return null
         }
 

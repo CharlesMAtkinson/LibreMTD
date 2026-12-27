@@ -35,16 +35,16 @@ class HelpHmrcPane : ScrollPane() {
         padding = Insets(16.0)
 
         val sections = listOf(
-            "Getting Started" to listOf(
-                "MTD for Income Tax — overview" to
+            "Getting started" to listOf(
+                "MTD for Income Tax – overview" to
                         "https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax",
                 "Sign up for MTD for Income Tax" to
                         "https://www.gov.uk/guidance/sign-up-your-business-for-making-tax-digital-for-income-tax",
-                "MTD for Income Tax — who must sign up" to
+                "MTD for Income Tax – who must sign up" to
                         "https://www.gov.uk/guidance/check-if-youre-eligible-for-making-tax-digital-for-income-tax",
             ),
-            "Property Income" to listOf(
-                "Rental income — what to report" to
+            "Property income" to listOf(
+                "Rental income – what to report" to
                         "https://www.gov.uk/guidance/income-tax-when-you-rent-out-a-property-working-out-your-rental-income",
                 "Allowable expenses for landlords" to
                         "https://www.gov.uk/guidance/income-tax-when-you-rent-out-a-property-working-out-your-rental-income#allow-expense",
@@ -59,7 +59,7 @@ class HelpHmrcPane : ScrollPane() {
                 "Foreign Tax Credit Relief" to
                         "https://www.gov.uk/tax-foreign-income/taxed-twice",
                 ),
-            "Quarterly Updates & Submissions" to listOf(
+            "Quarterly updates and submissions" to listOf(
                 "MTD quarterly updates explained" to
                         "https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax#quarterly-updates",
                 "End of period statements" to
@@ -67,7 +67,7 @@ class HelpHmrcPane : ScrollPane() {
                 "Final declaration" to
                         "https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax#final-declaration",
                 ),
-            "Foreign Tax Relief" to listOf(
+            "Foreign tax relief" to listOf(
                 "Relief for Foreign Tax Paid 2026 (HS263)" to
                         "https://www.gov.uk/government/publications/calculating-foreign-tax-credit-relief-on-income-hs263-self-assessment-helpsheet/relief-for-foreign-tax-paid-2026-hs263",
                 ),
@@ -87,7 +87,7 @@ class HelpHmrcPane : ScrollPane() {
             padding = Insets(8.0)
         }
 
-        content.children.add(Label("HMRC MTD Documentation").apply {
+        content.children.add(Label("HMRC MTD documentation").apply {
             style = "-fx-font-size: 18px; -fx-font-weight: bold;"
         })
         content.children.add(Label(
