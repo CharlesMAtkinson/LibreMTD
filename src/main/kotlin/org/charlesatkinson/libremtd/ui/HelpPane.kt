@@ -45,19 +45,25 @@ class HelpPane(
         // OVERVIEW
         Dashboard("Dashboard"),
         TaxSummary("Tax summary"),
-        // SUBMIT DATA
-        DividendIncome("Income (dividends)"),
-        PropertyIncome("Income (property)"),
-        SavingsIncome("Income (savings)"),
-        Expenses("Expenses"),
-        Submissions("Submissions"),
-        // ACCOUNT
+        // INCOME
+        IncomeDividends("Dividends"),
+        IncomeUkProperty("UK property"),
+        IncomeForeignProperty("Foreign property"),
+        IncomeSavings("Savings"),
+        // EXPENSES
+        ExpensesUkProperty("UK property"),
+        ExpensesForeignProperty("Foreign property"),
+        // PROPERTIES
+        Manage("Manage"),
+       // HMRC
+        HmrcSettings("Settings"),
         HmrcConnect("Connect"),
-        Properties("Properties"),
-        Settings("Settings"),
-        // FILE
+        HmrcSubmissions("Submissions"),
+        // File
         ExportImport("Export and import"),
-        // OTHER
+        // LibreMTD settings
+        LibreMtdSettings("Settings"),
+        // About
         About("About LibreMTD"),
     }
 
@@ -72,19 +78,27 @@ class HelpPane(
         SidebarItem.SectionLabel("OVERVIEW"),
         SidebarItem.TopicItem(Topic.Dashboard),
         SidebarItem.TopicItem(Topic.TaxSummary),
-        SidebarItem.SectionLabel("SUBMIT DATA"),
-        SidebarItem.TopicItem(Topic.DividendIncome),
-        SidebarItem.TopicItem(Topic.PropertyIncome),
-        SidebarItem.TopicItem(Topic.SavingsIncome),
-        SidebarItem.TopicItem(Topic.Expenses),
-        SidebarItem.TopicItem(Topic.Submissions),
-        SidebarItem.SectionLabel("ACCOUNT"),
+        SidebarItem.SectionLabel("INCOME"),
+        SidebarItem.TopicItem(Topic.IncomeDividends),
+        SidebarItem.TopicItem(Topic.IncomeUkProperty),
+        SidebarItem.TopicItem(Topic.IncomeForeignProperty),
+        SidebarItem.TopicItem(Topic.IncomeSavings),
+        SidebarItem.SectionLabel("EXPENSES"),
+        SidebarItem.TopicItem(Topic.ExpensesUkProperty),
+        SidebarItem.TopicItem(Topic.ExpensesForeignProperty),
+        SidebarItem.SectionLabel("PROPERTIES"),
+        SidebarItem.TopicItem(Topic.Manage),
+        SidebarItem.SectionLabel("HMRC"),
+        SidebarItem.TopicItem(Topic.HmrcSettings),
         SidebarItem.TopicItem(Topic.HmrcConnect),
-        SidebarItem.TopicItem(Topic.Properties),
-        SidebarItem.TopicItem(Topic.Settings),
-        SidebarItem.SectionLabel("FILE"),
+        SidebarItem.TopicItem(Topic.HmrcSubmissions),
+        SidebarItem.SectionLabel(""),   // spacer before File
+        SidebarItem.SectionLabel("File"),
         SidebarItem.TopicItem(Topic.ExportImport),
+        SidebarItem.SectionLabel("Settings"),
+        SidebarItem.TopicItem(Topic.LibreMtdSettings),
         SidebarItem.SectionLabel(""),   // spacer before About
+        SidebarItem.SectionLabel("About"),
         SidebarItem.TopicItem(Topic.About),
     )
 
@@ -176,7 +190,7 @@ class HelpPane(
             Topic.TaxSummary    -> buildPlaceholderPane("Tax summary",
                 "Tax summary retrieves HMRC's latest calculation of your Income Tax and " +
                         "National Insurance contributions for the selected tax year.")
-            Topic.DividendIncome -> buildPlaceholderPane("Income (dividends)",normalizeText(
+            Topic.IncomeDividends -> buildPlaceholderPane("Dividends income)",normalizeText(
                 """
                      Record dividend income for the tax year. Dividends are reported to HMRC annually.
                      {NL}{NL}
@@ -192,28 +206,33 @@ class HelpPane(
                      Dividends within your annual dividend allowance are not taxable but must still be 
                      reported. The allowance has been £500 since April 2024.
                   """
-            )
-            )
-            Topic.PropertyIncome -> buildPlaceholderPane("Income (property)",
+            ))
+            Topic.IncomeUkProperty -> buildPlaceholderPane("UK property income",
                 "Record rental income for each property and period.")
-            Topic.SavingsIncome  -> buildPlaceholderPane("Income (savings)",
+            Topic.IncomeForeignProperty -> buildPlaceholderPane("Foreign property income",
+                "Record rental income for each property and period.")
+            Topic.IncomeSavings  -> buildPlaceholderPane("Savings income",
                 "Record interest from bank accounts, building societies, and other savings sources.")
-            Topic.Expenses      -> buildPlaceholderPane("Expenses",
+            Topic.ExpensesUkProperty      -> buildPlaceholderPane("UK property expenses",
                 "Record allowable property expenses such as repairs, insurance, and agent fees.  " +
                         "The consolidated expenses scheme is not supported so all expenses are assigned " +
                         "to a category.")
-            Topic.Submissions   -> buildPlaceholderPane("Submissions",
-                "Submit quarterly updates and the final declaration to HMRC via the MTD API.")
-            Topic.HmrcConnect   -> buildPlaceholderPane("Connect",
-                "Authorise LibreMTD to communicate with HMRC using OAuth 2.0. " +
-                        "Your user name and password are never stored. " +
-                        "An access token is valid for four hours. For convenience it is kept in the database. " +
-                        "To remove a valid access token from the database, click the Disconnect button.")
-            Topic.Properties    -> buildPlaceholderPane("Properties",
+            Topic.ExpensesForeignProperty      -> buildPlaceholderPane("Foreign property expenses",
+                "Record allowable property expenses such as repairs, insurance, and agent fees.  " +
+                        "The consolidated expenses scheme is not supported so all expenses are assigned " +
+                        "to a category.")
+            Topic.Manage    -> buildPlaceholderPane("Manage properties",
                 "Add and manage the rental properties you report under MTD ITSA.")
-            Topic.Settings      -> buildPlaceholderPane("Settings",
+            Topic.HmrcSettings      -> buildPlaceholderPane("HMRC settings",
                 "Configure your HMRC Client ID, client secret, and National Insurance number (NINO).")
+            Topic.HmrcConnect   -> buildPlaceholderPane("Connect to HMRC",
+                "Authorise LibreMTD to communicate with HMRC. " +
+                        "The resulting access token is valid for four hours. " +
+                        "To discard the access token, click the Disconnect button.")
+            Topic.HmrcSubmissions   -> buildPlaceholderPane("Submissions",
+                "Submit quarterly updates and the final declaration to HMRC.")
             Topic.ExportImport  -> buildExportImportPane()
+            Topic.LibreMtdSettings -> buildPlaceholderPane("LibreMTD settings", "Select the LibreMTD theme")
             Topic.About         -> buildAboutPane()
         }
         prefs.lastHelpTopic = topic.name
