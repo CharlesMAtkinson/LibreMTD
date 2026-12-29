@@ -207,6 +207,14 @@ class SpreadsheetImporterParseTest {
         assertEquals(1250.5, rows.single().values["amount"])
     }
 
+    @Test
+    fun `a text amount with a misplaced comma is rejected, not read as a larger number`() {
+        val (rows, errors) = parseUk(sheetWith(spec, ukRow(amount = "12,50")))
+
+        assertTrue(rows.isEmpty())
+        assertTrue(errors.single().contains("\"12,50\" is not a valid number"))
+    }
+
     // ── category, description, date ───────────────────────────────────────
 
     @Test

@@ -57,6 +57,10 @@ import org.charlesatkinson.libremtd.ui.components.hintLabel
 import org.charlesatkinson.libremtd.ui.components.infoPopup
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 import org.charlesatkinson.libremtd.ui.components.wrongTaxYearMessage
+import org.charlesatkinson.libremtd.utils.formatMoney
+import org.charlesatkinson.libremtd.utils.formatMoneyForInput
+import org.charlesatkinson.libremtd.utils.hasFractionOfPenny
+import org.charlesatkinson.libremtd.utils.parseMoney
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
@@ -83,7 +87,7 @@ class DividendIncomePane(
 
     // --- UK dividends from companies and funds ---
     private val ukEntries        = FXCollections.observableArrayList<IncomeDividendEntry>()
-    private val ukTotalLabel     = wrappingLabel("£0.00").apply { styleClass.add("total-value-label") }
+    private val ukTotalLabel     = wrappingLabel("0.00").apply { styleClass.add("total-value-label") }
     private val ukCategoryPicker = ComboBox<DividendCategory>()
     private val ukAmountField    = TextField()
     private val ukDescField      = TextField()
@@ -98,7 +102,7 @@ class DividendIncomePane(
 
     // --- UK dividends – special types ---
     private val scalarEntries        = FXCollections.observableArrayList<IncomeDividendEntry>()
-    private val scalarTotalLabel     = wrappingLabel("£0.00").apply { styleClass.add("total-value-label") }
+    private val scalarTotalLabel     = wrappingLabel("0.00").apply { styleClass.add("total-value-label") }
     private val scalarCategoryPicker = ComboBox<DividendScalarCategory>()
     private val scalarAmountField    = TextField()
     private val scalarRefField       = TextField()
@@ -111,7 +115,7 @@ class DividendIncomePane(
 
     // --- Foreign dividends ---
     private val foreignEntries           = FXCollections.observableArrayList<IncomeDividendForeignEntry>()
-    private val foreignTotalLabel        = wrappingLabel("£0.00").apply { styleClass.add("total-value-label") }
+    private val foreignTotalLabel        = wrappingLabel("0.00").apply { styleClass.add("total-value-label") }
     private val foreignCategoryPicker    = ComboBox<DividendForeignCategory>()
     private val foreignCountryField      = TextField()
     private val foreignAmountBeforeField = TextField()
@@ -296,7 +300,7 @@ class DividendIncomePane(
 
     private fun handleUkAdd() {
         val amountText = ukAmountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val category   = ukCategoryPicker.value
         val dateText   = ukDateField.text.trim()
         val desc       = ukDescField.text.trim()
@@ -311,6 +315,7 @@ class DividendIncomePane(
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -358,11 +363,14 @@ class DividendIncomePane(
     }
 
     private fun enterUkEditMode(entry: IncomeDividendEntry) {
+        // Move the focus into the form before the Edit button is disabled.
+        // Otherwise JavaFX chooses where it goes, and the view can jump.
+        ukDateField.requestFocus()
         editingUkEntryId = entry.id
         ukEditing.set(true)
 
         ukCategoryPicker.value = DividendCategory.entries.firstOrNull { it.dbKey == entry.category }
-        ukAmountField.text     = "%.2f".format(entry.amount)
+        ukAmountField.text     = formatMoneyForInput(entry.amount)
         ukDescField.text       = entry.description
         ukDateField.text       = entry.transactionDate
 
@@ -375,6 +383,8 @@ class DividendIncomePane(
     }
 
     private fun exitUkEditMode() {
+        // Likewise before the Cancel edit button is hidden.
+        ukDateField.requestFocus()
         editingUkEntryId = null
         ukEditing.set(false)
         ukFormHeading.text        = "New entry"
@@ -389,7 +399,7 @@ class DividendIncomePane(
         val existingId = editingUkEntryId ?: return
 
         val amountText = ukAmountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val category   = ukCategoryPicker.value
         val dateText   = ukDateField.text.trim()
         val desc       = ukDescField.text.trim()
@@ -404,6 +414,7 @@ class DividendIncomePane(
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -470,10 +481,10 @@ class DividendIncomePane(
                     prefWidth = 200.0
                     setCellValueFactory { SimpleStringProperty(it.value.description) }
                 },
-                TableColumn<IncomeDividendEntry, String>("Amount").apply {
+                TableColumn<IncomeDividendEntry, String>("Amount (£)").apply {
                     prefWidth = 110.0
                     style = "-fx-alignment: CENTER-RIGHT;"
-                    setCellValueFactory { SimpleStringProperty("£%.2f".format(it.value.amount)) }
+                    setCellValueFactory { SimpleStringProperty(formatMoney(it.value.amount)) }
                 },
             )
         }
@@ -516,7 +527,7 @@ class DividendIncomePane(
     }
 
     private fun refreshUkTotal() {
-        ukTotalLabel.text = "£%.2f".format(ukEntries.sumOf { it.amount })
+        ukTotalLabel.text = formatMoney(ukEntries.sumOf { it.amount })
     }
 
     private fun clearUkForm() {
@@ -543,7 +554,7 @@ class DividendIncomePane(
             buttonCell = scalarCategoryCell()
             setCellFactory { scalarCategoryCell() }
         }
-        scalarAmountField.apply { promptText = "Gross amount";              prefWidth = 140.0 }
+        scalarAmountField.apply { promptText = "Gross amount (£)";              prefWidth = 140.0 }
         scalarRefField.apply    { promptText = "Reference"; prefWidth = 220.0 }
         scalarDateField.apply   { promptText = "Date (YYYY-MM-DD)";             prefWidth = 170.0 }
 
@@ -599,7 +610,7 @@ class DividendIncomePane(
 
     private fun handleScalarAdd() {
         val amountText = scalarAmountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val category   = scalarCategoryPicker.value
         val ref        = scalarRefField.text.trim().ifBlank { null }
         val dateText   = scalarDateField.text.trim()
@@ -613,6 +624,7 @@ class DividendIncomePane(
         if (amountText.isBlank())        errors += "Please enter a gross amount."
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Gross amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -661,11 +673,14 @@ class DividendIncomePane(
     }
 
     private fun enterScalarEditMode(entry: IncomeDividendEntry) {
+        // Move the focus into the form before the Edit button is disabled.
+        // Otherwise JavaFX chooses where it goes, and the view can jump.
+        scalarDateField.requestFocus()
         editingScalarEntryId = entry.id
         scalarEditing.set(true)
 
         scalarCategoryPicker.value = DividendScalarCategory.entries.firstOrNull { it.dbKey == entry.category }
-        scalarAmountField.text     = "%.2f".format(entry.amount)
+        scalarAmountField.text     = formatMoneyForInput(entry.amount)
         scalarRefField.text        = entry.customerReference ?: ""
         scalarDateField.text       = entry.transactionDate
 
@@ -678,6 +693,8 @@ class DividendIncomePane(
     }
 
     private fun exitScalarEditMode() {
+        // Likewise before the Cancel edit button is hidden.
+        scalarDateField.requestFocus()
         editingScalarEntryId = null
         scalarEditing.set(false)
         scalarFormHeading.text        = "New entry"
@@ -692,7 +709,7 @@ class DividendIncomePane(
         val existingId = editingScalarEntryId ?: return
 
         val amountText = scalarAmountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val category   = scalarCategoryPicker.value
         val ref        = scalarRefField.text.trim().ifBlank { null }
         val dateText   = scalarDateField.text.trim()
@@ -706,6 +723,7 @@ class DividendIncomePane(
         if (amountText.isBlank())        errors += "Please enter a gross amount."
         else if (amount == null)         errors += "Gross amount must be a number (e.g. 500.00)."
         else if (amount <= 0)            errors += "Gross amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Gross amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -771,10 +789,10 @@ class DividendIncomePane(
                     prefWidth = 200.0
                     setCellValueFactory { SimpleStringProperty(it.value.customerReference ?: "") }
                 },
-                TableColumn<IncomeDividendEntry, String>("Gross amount").apply {
-                    prefWidth = 120.0
+                TableColumn<IncomeDividendEntry, String>("Gross amount (£)").apply {
+                    prefWidth = 160.0
                     style = "-fx-alignment: CENTER-RIGHT;"
-                    setCellValueFactory { SimpleStringProperty("£%.2f".format(it.value.amount)) }
+                    setCellValueFactory { SimpleStringProperty(formatMoney(it.value.amount)) }
                 },
             )
         }
@@ -817,7 +835,7 @@ class DividendIncomePane(
     }
 
     private fun refreshScalarTotal() {
-        scalarTotalLabel.text = "£%.2f".format(scalarEntries.sumOf { it.amount })
+        scalarTotalLabel.text = formatMoney(scalarEntries.sumOf { it.amount })
     }
 
     private fun clearScalarForm() {
@@ -844,10 +862,10 @@ class DividendIncomePane(
             buttonCell = foreignCategoryCell()
             setCellFactory { foreignCategoryCell() }
         }
-        foreignAmountBeforeField.apply { promptText = "£ before tax";   prefWidth = 150.0 }
-        foreignTaxTakenField.apply     { promptText = "£ tax taken";     prefWidth = 140.0 }
-        foreignSwtField.apply          { promptText = "£ SWT"; prefWidth = 155.0 }
-        foreignTaxableField.apply      { promptText = "£ taxable";    prefWidth = 145.0 }
+        foreignAmountBeforeField.apply { promptText = "Before tax (£)";   prefWidth = 150.0 }
+        foreignTaxTakenField.apply     { promptText = "Tax taken (£)";     prefWidth = 140.0 }
+        foreignSwtField.apply          { promptText = "SWT (£)"; prefWidth = 155.0 }
+        foreignTaxableField.apply      { promptText = "Taxable (£)";    prefWidth = 145.0 }
         foreignDateField.apply         { promptText = "YYYY-MM-DD";     prefWidth = 150.0 }
         foreignCountryField.apply      { promptText = "Example FRA";    prefWidth = 140.0 }
 
@@ -928,10 +946,10 @@ class DividendIncomePane(
         val taxableText   = foreignTaxableField.text.trim()
         val ftcr          = foreignFtcrCheck.isSelected
 
-        val amtBefore = amtBeforeText.toDoubleOrNull()
-        val taxTaken  = taxTakenText.toDoubleOrNull()
-        val swt       = swtText.toDoubleOrNull()
-        val taxable   = taxableText.toDoubleOrNull()
+        val amtBefore = parseMoney(amtBeforeText)?.toDouble()
+        val taxTaken  = parseMoney(taxTakenText)?.toDouble()
+        val swt       = parseMoney(swtText)?.toDouble()
+        val taxable   = parseMoney(taxableText)?.toDouble()
 
         val errors = mutableListOf<String>()
         // Checked in the same order as the form and table:
@@ -943,11 +961,15 @@ class DividendIncomePane(
         else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
             errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
         if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
+        if (hasFractionOfPenny(parseMoney(amtBeforeText))) errors += "Amount before tax must have no more than two decimal places."
         if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
+        if (hasFractionOfPenny(parseMoney(taxTakenText))) errors += "Tax taken off must have no more than two decimal places."
         if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
+        if (hasFractionOfPenny(parseMoney(swtText))) errors += "Special withholding tax must have no more than two decimal places."
         if (taxableText.isBlank())        errors += "Please enter the taxable amount."
         else if (taxable == null)         errors += "Taxable amount must be a number."
         else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(taxableText))) errors += "Taxable amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -999,16 +1021,19 @@ class DividendIncomePane(
     }
 
     private fun enterForeignEditMode(entry: IncomeDividendForeignEntry) {
+        // Move the focus into the form before the Edit button is disabled.
+        // Otherwise JavaFX chooses where it goes, and the view can jump.
+        foreignDateField.requestFocus()
         editingForeignEntryId = entry.id
         foreignEditing.set(true)
 
         foreignCategoryPicker.value    = DividendForeignCategory.entries.firstOrNull { it.dbKey == entry.category }
         foreignCountryField.text       = entry.countryCode
         foreignDateField.text          = entry.transactionDate
-        foreignAmountBeforeField.text  = entry.amountBeforeTax?.let { "%.2f".format(it) } ?: ""
-        foreignTaxTakenField.text      = entry.taxTakenOff?.let { "%.2f".format(it) } ?: ""
-        foreignSwtField.text           = entry.specialWithholdingTax?.let { "%.2f".format(it) } ?: ""
-        foreignTaxableField.text       = "%.2f".format(entry.taxableAmount)
+        foreignAmountBeforeField.text  = entry.amountBeforeTax?.let { formatMoneyForInput(it) } ?: ""
+        foreignTaxTakenField.text      = entry.taxTakenOff?.let { formatMoneyForInput(it) } ?: ""
+        foreignSwtField.text           = entry.specialWithholdingTax?.let { formatMoneyForInput(it) } ?: ""
+        foreignTaxableField.text       = formatMoneyForInput(entry.taxableAmount)
         foreignFtcrCheck.isSelected    = entry.foreignTaxCreditRelief
 
         foreignFormHeading.text        = "Edit entry"
@@ -1020,6 +1045,8 @@ class DividendIncomePane(
     }
 
     private fun exitForeignEditMode() {
+        // Likewise before the Cancel edit button is hidden.
+        foreignDateField.requestFocus()
         editingForeignEntryId = null
         foreignEditing.set(false)
         foreignFormHeading.text        = "New entry"
@@ -1042,10 +1069,10 @@ class DividendIncomePane(
         val taxableText   = foreignTaxableField.text.trim()
         val ftcr          = foreignFtcrCheck.isSelected
 
-        val amtBefore = amtBeforeText.toDoubleOrNull()
-        val taxTaken  = taxTakenText.toDoubleOrNull()
-        val swt       = swtText.toDoubleOrNull()
-        val taxable   = taxableText.toDoubleOrNull()
+        val amtBefore = parseMoney(amtBeforeText)?.toDouble()
+        val taxTaken  = parseMoney(taxTakenText)?.toDouble()
+        val swt       = parseMoney(swtText)?.toDouble()
+        val taxable   = parseMoney(taxableText)?.toDouble()
 
         val errors = mutableListOf<String>()
         // Checked in the same order as the form and table:
@@ -1057,11 +1084,15 @@ class DividendIncomePane(
         else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
             errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
         if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
+        if (hasFractionOfPenny(parseMoney(amtBeforeText))) errors += "Amount before tax must have no more than two decimal places."
         if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
+        if (hasFractionOfPenny(parseMoney(taxTakenText))) errors += "Tax taken off must have no more than two decimal places."
         if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
+        if (hasFractionOfPenny(parseMoney(swtText))) errors += "Special withholding tax must have no more than two decimal places."
         if (taxableText.isBlank())        errors += "Please enter the taxable amount."
         else if (taxable == null)         errors += "Taxable amount must be a number."
         else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(taxableText))) errors += "Taxable amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
@@ -1130,31 +1161,31 @@ class DividendIncomePane(
                     prefWidth = 70.0
                     setCellValueFactory { SimpleStringProperty(it.value.countryCode) }
                 },
-                TableColumn<IncomeDividendForeignEntry, String>("Amt before tax").apply {
-                    prefWidth = 130.0
+                TableColumn<IncomeDividendForeignEntry, String>("Amt before tax (£)").apply {
+                    prefWidth = 160.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.amountBeforeTax?.let { v -> "£%.2f".format(v) } ?: "-")
+                        SimpleStringProperty(it.value.amountBeforeTax?.let { v -> formatMoney(v) } ?: "-")
                     }
                 },
-                TableColumn<IncomeDividendForeignEntry, String>("Tax taken off").apply {
-                    prefWidth = 120.0
+                TableColumn<IncomeDividendForeignEntry, String>("Tax taken off (£)").apply {
+                    prefWidth = 150.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.taxTakenOff?.let { v -> "£%.2f".format(v) } ?: "-")
+                        SimpleStringProperty(it.value.taxTakenOff?.let { v -> formatMoney(v) } ?: "-")
                     }
                 },
-                TableColumn<IncomeDividendForeignEntry, String>("SWT").apply {
+                TableColumn<IncomeDividendForeignEntry, String>("SWT (£)").apply {
                     prefWidth = 100.0
                     style = "-fx-alignment: CENTER-RIGHT;"
                     setCellValueFactory {
-                        SimpleStringProperty(it.value.specialWithholdingTax?.let { v -> "£%.2f".format(v) } ?: "-")
+                        SimpleStringProperty(it.value.specialWithholdingTax?.let { v -> formatMoney(v) } ?: "-")
                     }
                 },
-                TableColumn<IncomeDividendForeignEntry, String>("Taxable").apply {
+                TableColumn<IncomeDividendForeignEntry, String>("Taxable (£)").apply {
                     prefWidth = 110.0
                     style = "-fx-alignment: CENTER-RIGHT;"
-                    setCellValueFactory { SimpleStringProperty("£%.2f".format(it.value.taxableAmount)) }
+                    setCellValueFactory { SimpleStringProperty(formatMoney(it.value.taxableAmount)) }
                 },
                 TableColumn<IncomeDividendForeignEntry, String>("FTCR").apply {
                     prefWidth = 55.0
@@ -1203,7 +1234,7 @@ class DividendIncomePane(
     }
 
     private fun refreshForeignTotal() {
-        foreignTotalLabel.text = "£%.2f".format(foreignEntries.sumOf { it.taxableAmount })
+        foreignTotalLabel.text = formatMoney(foreignEntries.sumOf { it.taxableAmount })
     }
 
     private fun clearForeignForm() {
@@ -1266,7 +1297,7 @@ class DividendIncomePane(
         style     = "-fx-border-radius: 6; -fx-background-radius: 6;"
         alignment = Pos.CENTER_LEFT
         children.addAll(
-            wrappingLabel("Year total:").apply { style = "-fx-font-weight: bold;" },
+            wrappingLabel("Year total (£):").apply { style = "-fx-font-weight: bold;" },
             label,
         )
     }

@@ -23,7 +23,6 @@ import javafx.geometry.Pos
 import javafx.scene.control.*
 import javafx.scene.layout.*
 import javafx.stage.FileChooser
-import javafx.stage.Stage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.javafx.JavaFx
@@ -33,6 +32,7 @@ import org.charlesatkinson.libremtd.database.availableTaxYears
 import org.charlesatkinson.libremtd.fileio.ConflictRow
 import org.charlesatkinson.libremtd.fileio.ImportResult
 import org.charlesatkinson.libremtd.fileio.SpreadsheetImporter
+import org.charlesatkinson.libremtd.ui.components.Dialogs.applyAppIcons
 import org.charlesatkinson.libremtd.ui.components.TaxYearItem
 import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.ui.components.countInWords
@@ -228,14 +228,9 @@ class ImportSpreadsheetPane(
             isResizable = true
         }
 
-        // Copy the application icons from the owner window so the dialog
-        // shows the LibreMTD icon rather than the generic JavaFX icon.
-        val ownerWindow = root.scene?.window
-        if (ownerWindow is Stage) {
-            dialog.dialogPane.sceneProperty().addListener { _, _, newScene ->
-                (newScene?.window as? Stage)?.icons?.setAll(ownerWindow.icons)
-            }
-        }
+        // An owner keeps the dialog with the main window.
+        root.scene?.window?.let { dialog.initOwner(it) }
+        dialog.applyAppIcons()
 
         fun column(title: String, prefWidth: Double, minWidth: Double, text: (ConflictRow) -> String) =
             TableColumn<ConflictRow, String>(title).also { col ->

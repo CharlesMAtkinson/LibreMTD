@@ -38,14 +38,14 @@ class BsasAdjustmentMessageTest {
 
     @Test
     fun `isTypedZero recognises every way of writing zero`() {
-        for (text in listOf("0", "0.00", " 0 ", "-0", "0.0", "0,0")) {
+        for (text in listOf("0", "0.00", " 0 ", "-0", "0.0")) {
             assertTrue(isTypedZero(text), "text: \"$text\"")
         }
     }
 
     @Test
     fun `isTypedZero is false for other text`() {
-        for (text in listOf("", "abc", "0.01", "10", "-5")) {
+        for (text in listOf("", "abc", "0.01", "10", "-5", "0,0")) {
             assertFalse(isTypedZero(text), "text: \"$text\"")
         }
     }

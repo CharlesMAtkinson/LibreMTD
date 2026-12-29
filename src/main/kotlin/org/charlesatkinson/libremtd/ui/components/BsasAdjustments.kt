@@ -32,8 +32,9 @@ import org.charlesatkinson.libremtd.api.models.ForeignPropertyBsasPropertyAdjust
 import org.charlesatkinson.libremtd.api.models.ForeignPropertyBsasPropertyCalculation
 import org.charlesatkinson.libremtd.api.models.ForeignPropertyBsasResponse
 import org.charlesatkinson.libremtd.database.Property
+import org.charlesatkinson.libremtd.utils.formatMoneyForInput
+import org.charlesatkinson.libremtd.utils.parseMoney
 import java.math.BigDecimal
-import java.math.RoundingMode
 
 /*
  * The logic behind the final declaration's adjustment screens, kept apart
@@ -145,14 +146,14 @@ sealed class AdjustmentValue {
 
 /** True if [text] is a number which equals zero, such as "0", "0.00" or "-0". */
 internal fun isTypedZero(text: String): Boolean =
-    text.trim().replace(",", "").toBigDecimalOrNull()?.signum() == 0
+    parseMoney(text)?.signum() == 0
 
 /**
  * Decides what to send for one field. A blank field is omitted, whether or
  * not it held a value (unless [sendZeroForCleared] says to send 0 for a
  * cleared one: see [SEND_ZERO_FOR_CLEARED_FIELD]). Typed text must be a
- * non-zero number with at most two decimal places and within HMRC's limit;
- * thousands separators are ignored.
+ * non-zero number with at most two decimal places and within HMRC's limit.
+ * Commas are accepted only as thousands separators (see parseMoney).
  */
 fun resolveAdjustment(
     input: AdjustmentInput,
@@ -164,7 +165,7 @@ fun resolveAdjustment(
         else AdjustmentValue.Omit
     }
 
-    val decimal = text.replace(",", "").toBigDecimalOrNull() ?: return AdjustmentValue.Invalid
+    val decimal = parseMoney(text) ?: return AdjustmentValue.Invalid
     if (decimal.signum() == 0) return AdjustmentValue.Invalid
     if (decimal.stripTrailingZeros().scale() > 2) return AdjustmentValue.Invalid
     if (decimal.abs() > MAX_ADJUSTMENT) return AdjustmentValue.Invalid
@@ -173,7 +174,7 @@ fun resolveAdjustment(
 
 /** The text to put in a field for an existing value: two decimal places, or blank for none. */
 fun formatAdjustment(value: Double?): String =
-    if (value == null) "" else BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toPlainString()
+    if (value == null) "" else formatMoneyForInput(value)
 
 // ── Whole payloads ────────────────────────────────────────────────────────────
 

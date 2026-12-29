@@ -42,6 +42,7 @@ import org.charlesatkinson.libremtd.ui.components.*
 import org.charlesatkinson.libremtd.utils.ApiResult
 import org.charlesatkinson.libremtd.utils.Config
 import org.charlesatkinson.libremtd.utils.PendingHmrcWork
+import org.charlesatkinson.libremtd.utils.formatMoney
 import org.charlesatkinson.libremtd.security.TokenStore
 import java.time.Duration
 import java.time.LocalDateTime
@@ -711,7 +712,7 @@ class FinalDeclarationSection(
                 alignment = Pos.CENTER_LEFT
                 children.addAll(
                     Label(label).apply { prefWidth = 280.0 },
-                    Label(if (value != null) "£%,.2f".format(value) else "–"),
+                    Label(if (value != null) formatMoney(value) else "–"),
                 )
             }
 
@@ -963,20 +964,20 @@ class FinalDeclarationSection(
                     hintLabel(bsasHintText("UK property")),
                     overwriteWarning(),
                     Separator(),
-                    boldLabel("HMRC calculated summary"),
+                    boldLabel("HMRC calculated summary (£)"),
                     summaryRow("Total income",   calc?.totalIncome),
                     summaryRow("Total expenses", calc?.totalExpenses),
                     summaryRow(net.label,        net.amount),
                     summaryRow(tax.label,        tax.amount),
                     Separator(),
-                    boldLabel("Income adjustments"),
+                    boldLabel("Income adjustments (£)"),
                 )
                 UK_INCOME_ADJUSTMENT_FIELDS.forEach { f ->
                     children.add(fieldRow(f.label, incomeFields.getValue(f.key)))
                 }
                 children.addAll(
                     Separator(),
-                    boldLabel("Expense adjustments"),
+                    boldLabel("Expense adjustments (£)"),
                 )
                 ADJUSTMENT_EXPENSE_FIELDS.forEach { f ->
                     children.add(fieldRow(f.label, expenseFields.getValue(f.key)))
@@ -1080,7 +1081,7 @@ class FinalDeclarationSection(
                                 "here under their country. Adjust each property separately."
                     ),
                     Separator(),
-                    boldLabel("HMRC calculated summary (all foreign property)"),
+                    boldLabel("HMRC calculated summary (all foreign property) (£)"),
                     summaryRow("Total income",   calc?.totalIncome),
                     summaryRow("Total expenses", calc?.totalExpenses),
                     summaryRow(net.label,        net.amount),
@@ -1113,11 +1114,14 @@ class FinalDeclarationSection(
                     val propertyNet = netResult(block.summary?.netProfit, block.summary?.netLoss)
                     val propertyTax = taxResult(block.summary?.taxableProfit, block.summary?.adjustedIncomeTaxLoss)
                     children.addAll(
+                        wrappingLabel("HMRC calculated summary (£)").apply {
+                            style = "-fx-font-size: 12px; -fx-font-weight: bold;"
+                        },
                         summaryRow("Total income",     block.summary?.totalIncome),
                         summaryRow("Total expenses",   block.summary?.totalExpenses),
                         summaryRow(propertyNet.label,  propertyNet.amount),
                         summaryRow(propertyTax.label,  propertyTax.amount),
-                        wrappingLabel("Income adjustments").apply {
+                        wrappingLabel("Income adjustments (£)").apply {
                             style = "-fx-font-size: 12px; -fx-font-weight: bold;"
                         },
                     )
@@ -1125,7 +1129,7 @@ class FinalDeclarationSection(
                         children.add(fieldRow(f.label, bf.income.getValue(f.key)))
                     }
                     children.add(
-                        wrappingLabel("Expense adjustments").apply {
+                        wrappingLabel("Expense adjustments (£)").apply {
                             style = "-fx-font-size: 12px; -fx-font-weight: bold;"
                         }
                     )
@@ -1157,7 +1161,7 @@ class FinalDeclarationSection(
                     alignment = Pos.CENTER_LEFT
                     children.addAll(
                         Label(label).apply { prefWidth = 260.0 },
-                        Label("£%,.2f".format(value)),
+                        Label(formatMoney(value)),
                     )
                 }
 
@@ -1165,14 +1169,14 @@ class FinalDeclarationSection(
                 styleClass.add("secondary-action-button")
                 setOnAction {
                     val text = buildString {
-                        appendLine("Calculation summary (intent to finalise)")
-                        appendLine("Total income received\t£%,.2f".format(s.totalIncome))
-                        appendLine("Total allowances/deductions\t£%,.2f".format(s.totalDeductions))
-                        appendLine("Taxable income\t£%,.2f".format(s.taxableIncome))
-                        appendLine("Personal allowance\t£%,.2f".format(s.personalAllowance))
-                        appendLine("Income tax charged\t£%,.2f".format(s.incomeTax))
-                        appendLine("Class 4 NICs\t£%,.2f".format(s.class4Nics))
-                        appendLine("Total tax liability\t£%,.2f".format(s.totalLiability))
+                        appendLine("Calculation summary (intent to finalise) (£)")
+                        appendLine("Total income received\t" + formatMoney(s.totalIncome))
+                        appendLine("Total allowances/deductions\t" + formatMoney(s.totalDeductions))
+                        appendLine("Taxable income\t" + formatMoney(s.taxableIncome))
+                        appendLine("Personal allowance\t" + formatMoney(s.personalAllowance))
+                        appendLine("Income tax charged\t" + formatMoney(s.incomeTax))
+                        appendLine("Class 4 NICs\t" + formatMoney(s.class4Nics))
+                        appendLine("Total tax liability\t" + formatMoney(s.totalLiability))
                         if (liability != null) {
                             appendLine()
                             append(liabilitySummaryAsText(liability))
@@ -1191,7 +1195,7 @@ class FinalDeclarationSection(
                     HBox(8.0).apply {
                         alignment = Pos.CENTER_LEFT
                         children.addAll(
-                            wrappingLabel("Calculation summary (intent to finalise)").apply {
+                            wrappingLabel("Calculation summary (intent to finalise) (£)").apply {
                                 style = "-fx-font-weight: bold;"
                             },
                             copyBtn,

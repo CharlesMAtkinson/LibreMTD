@@ -33,6 +33,8 @@ import org.charlesatkinson.libremtd.fileio.components.ALL_SHEET_SPECS
 import org.charlesatkinson.libremtd.fileio.components.ColumnDef
 import org.charlesatkinson.libremtd.fileio.components.ColumnType
 import org.charlesatkinson.libremtd.fileio.components.SheetSpec
+import org.charlesatkinson.libremtd.utils.formatMoney
+import org.charlesatkinson.libremtd.utils.parseMoney
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.nio.file.Path
 import java.time.LocalDate
@@ -299,7 +301,7 @@ object SpreadsheetImporter {
                     spec.categories.firstOrNull { it.dbKey == values[col.dbName] }?.label
                         ?: values[col.dbName]?.toString().orEmpty()
                 ColumnType.MONEY ->
-                    (values[col.dbName] as? Double)?.let { "%.2f".format(it) } ?: ""
+                    (values[col.dbName] as? Double)?.let { formatMoney(it) } ?: ""
                 ColumnType.BOOLEAN ->
                     if (values[col.dbName] == true) "Yes" else "No"
                 else ->
@@ -544,12 +546,12 @@ internal fun parseSheet(
                 }
 
                 ColumnType.MONEY -> {
-                    val raw = cellString(row, ci).replace(",", "").removePrefix("£").trim()
+                    val raw = cellString(row, ci).trim()
                     if (raw.isBlank()) {
                         if (col.required) err("${col.friendlyName} must not be blank.")
                         values[col.dbName] = null
                     } else {
-                        val decimal = raw.toBigDecimalOrNull()
+                        val decimal = parseMoney(raw)
                         if (decimal == null) {
                             err("${col.friendlyName} \"$raw\" is not a valid number.")
                             values[col.dbName] = null

@@ -47,6 +47,10 @@ import org.charlesatkinson.libremtd.ui.components.TaxYearSelector
 import org.charlesatkinson.libremtd.ui.components.hintLabel
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 import org.charlesatkinson.libremtd.ui.components.wrongTaxYearMessage
+import org.charlesatkinson.libremtd.utils.formatMoney
+import org.charlesatkinson.libremtd.utils.formatMoneyForInput
+import org.charlesatkinson.libremtd.utils.hasFractionOfPenny
+import org.charlesatkinson.libremtd.utils.parseMoney
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
@@ -59,7 +63,7 @@ class IncomeSavingsPane(
     val root: VBox
 
     private val entries    = FXCollections.observableArrayList<IncomeSavingsEntry>()
-    private val totalLabel = wrappingLabel("£0.00").apply {
+    private val totalLabel = wrappingLabel("0.00").apply {
         styleClass.add("total-value-label")
     }
 
@@ -212,7 +216,7 @@ class IncomeSavingsPane(
         val errors     = mutableListOf<String>()
         val category   = categoryPicker.value
         val amountText = amountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val desc       = descField.text.trim()
         val dateText   = dateField.text.trim()
 
@@ -225,6 +229,7 @@ class IncomeSavingsPane(
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 125.50)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) {
             Dialogs.showError(errors.joinToString("\n"), title = "Validation error")
@@ -287,7 +292,7 @@ class IncomeSavingsPane(
         editing.set(true)
 
         categoryPicker.value = SavingsCategory.entries.firstOrNull { it.dbKey == entry.category }
-        amountField.text     = "%.2f".format(entry.amount)
+        amountField.text     = formatMoneyForInput(entry.amount)
         descField.text        = entry.description
         dateField.text        = entry.transactionDate
 
@@ -319,7 +324,7 @@ class IncomeSavingsPane(
         val errors     = mutableListOf<String>()
         val category   = categoryPicker.value
         val amountText = amountField.text.trim()
-        val amount     = amountText.toDoubleOrNull()
+        val amount     = parseMoney(amountText)?.toDouble()
         val desc       = descField.text.trim()
         val dateText   = dateField.text.trim()
 
@@ -332,6 +337,7 @@ class IncomeSavingsPane(
         if (amountText.isBlank())        errors += "Please enter an amount."
         else if (amount == null)         errors += "Amount must be a number (e.g. 125.50)."
         else if (amount <= 0)            errors += "Amount must be greater than zero."
+        else if (hasFractionOfPenny(parseMoney(amountText))) errors += "Amount must have no more than two decimal places."
 
         if (errors.isNotEmpty()) {
             Dialogs.showError(errors.joinToString("\n"), title = "Validation error")
@@ -415,10 +421,10 @@ class IncomeSavingsPane(
                     prefWidth = 200.0
                     setCellValueFactory { SimpleStringProperty(it.value.description) }
                 },
-                TableColumn<IncomeSavingsEntry, String>("Amount").apply {
+                TableColumn<IncomeSavingsEntry, String>("Amount (£)").apply {
                     prefWidth = 100.0
                     style     = "-fx-alignment: CENTER-RIGHT;"
-                    setCellValueFactory { SimpleStringProperty("£%.2f".format(it.value.amount)) }
+                    setCellValueFactory { SimpleStringProperty(formatMoney(it.value.amount)) }
                 },
             )
         }
@@ -478,14 +484,14 @@ class IncomeSavingsPane(
             style     = "-fx-border-radius: 6; -fx-background-radius: 6;"
             alignment = Pos.CENTER_LEFT
             children.addAll(
-                wrappingLabel("Year total:").apply { style = "-fx-font-weight: bold;" },
+                wrappingLabel("Year total (£):").apply { style = "-fx-font-weight: bold;" },
                 totalLabel,
             )
         }
     }
 
     private fun refreshTotal() {
-        totalLabel.text = "£%.2f".format(entries.sumOf { it.amount })
+        totalLabel.text = formatMoney(entries.sumOf { it.amount })
     }
 
     private fun clearForm() {

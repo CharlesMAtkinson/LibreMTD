@@ -35,6 +35,7 @@ import org.charlesatkinson.libremtd.security.TokenStore
 import org.charlesatkinson.libremtd.ui.components.TaxYearSelector
 import org.charlesatkinson.libremtd.ui.components.previousCompletedTaxYear
 import org.charlesatkinson.libremtd.utils.ApiResult
+import org.charlesatkinson.libremtd.utils.formatMoney
 import org.charlesatkinson.libremtd.ui.components.hintLabel
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 
@@ -148,7 +149,7 @@ class TaxSummaryPane(
 
     private fun buildIncomeSection(): VBox {
         return buildSection(
-            title    = "Income and allowances",
+            title    = "Income and allowances (£)",
             hintNode = hintLabel("Figures from the HMRC calculation").apply {
                 style = "-fx-font-size: 11px;"
             },
@@ -164,7 +165,7 @@ class TaxSummaryPane(
     private fun buildTaxSection(): VBox {
         // taxSectionHint is a field so it can be updated when results arrive.
         return buildSection(
-            title    = "Tax & NICs",
+            title    = "Tax & NICs (£)",
             hintNode = taxSectionHint,
             rows     = listOf(
                 buildSummaryRow("Income tax charged",        incomeTaxLabel,      bold = false),
@@ -262,13 +263,13 @@ class TaxSummaryPane(
                         }
                         is ApiResult.Success -> {
                             val s = result.data
-                            totalIncomeLabel.text       = formatGbp(s.totalIncome)
-                            totalDeductionsLabel.text   = formatGbp(s.totalDeductions)
-                            personalAllowanceLabel.text = formatGbp(s.personalAllowance)
-                            taxableIncomeLabel.text     = formatGbp(s.taxableIncome)
-                            incomeTaxLabel.text         = formatGbp(s.incomeTax)
-                            class4NicLabel.text         = formatGbp(s.class4Nics)
-                            totalLiabilityLabel.text    = formatGbp(s.totalLiability)
+                            totalIncomeLabel.text       = formatMoney(s.totalIncome)
+                            totalDeductionsLabel.text   = formatMoney(s.totalDeductions)
+                            personalAllowanceLabel.text = formatMoney(s.personalAllowance)
+                            taxableIncomeLabel.text     = formatMoney(s.taxableIncome)
+                            incomeTaxLabel.text         = formatMoney(s.incomeTax)
+                            class4NicLabel.text         = formatMoney(s.class4Nics)
+                            totalLiabilityLabel.text    = formatMoney(s.totalLiability)
                             calculationIdLabel.text     = s.calculationId
                             calculationTypeLabel.text   = s.calculationType
                             taxSectionHint.text         = "Estimated liability for ${s.taxYear}"
@@ -300,8 +301,6 @@ class TaxSummaryPane(
             totalLiabilityLabel, calculationIdLabel, calculationTypeLabel,
         ).forEach { it.text = "–" }
     }
-
-    private fun formatGbp(amount: Double) = "£%,.2f".format(amount)
 
     private fun buildSection(
         title:    String,

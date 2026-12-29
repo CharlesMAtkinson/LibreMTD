@@ -36,19 +36,6 @@ class LiabilitySummaryRowsTest {
     // ── Formatting ────────────────────────────────────────────────────────────
 
     @Test
-    fun `money has pence and thousands separators`() {
-        assertEquals("£5,000.99", formatMoney(BigDecimal("5000.99")))
-        assertEquals("£12,500.00", formatMoney(BigDecimal("12500")))
-        assertEquals("£0.00", formatMoney(BigDecimal.ZERO))
-        assertEquals("£1,234,567.80", formatMoney(BigDecimal("1234567.8")))
-    }
-
-    @Test
-    fun `a negative sum has its minus sign before the pound sign`() {
-        assertEquals("-£1,234.50", formatMoney(BigDecimal("-1234.5")))
-    }
-
-    @Test
     fun `a percentage has no needless decimals`() {
         assertEquals("20%", formatPercent(BigDecimal("20")))
         assertEquals("20%", formatPercent(BigDecimal("20.00")))
@@ -103,31 +90,31 @@ class LiabilitySummaryRowsTest {
         assertEquals(
             listOf(
                 "Calculation details",
-                "Income received",
-                "Allowances and deductions",
-                "Taxable income",
-                "Basic rate limit",
+                "Income received (£)",
+                "Allowances and deductions (£)",
+                "Taxable income (£)",
+                "Basic rate limit (£)",
                 "Income tax bands: pay, pensions and profit",
                 "Income tax bands: savings interest",
                 "Income tax bands: dividends",
                 "Income tax bands: redundancy, lump sums and compensation",
                 "Income tax bands: gains on life insurance policies with tax treated as paid",
-                "Income tax",
-                "Tax reductions",
-                "Tax charges and adjustments",
-                "Income Tax liability",
+                "Income tax (£)",
+                "Tax reductions (£)",
+                "Tax charges and adjustments (£)",
+                "Income Tax liability (£)",
                 "Class 4 NIC bands",
-                "National Insurance contributions",
-                "Student loan repayments",
-                "Annuity and royalty payments",
-                "Income Tax and National Insurance charged",
-                "Tax already deducted",
-                "Income Tax and National Insurance due",
-                "Capital Gains Tax: business asset disposal and investors' relief",
+                "National Insurance contributions (£)",
+                "Student loan repayments (£)",
+                "Annuity and royalty payments (£)",
+                "Income Tax and National Insurance charged (£)",
+                "Tax already deducted (£)",
+                "Income Tax and National Insurance due (£)",
+                "Capital Gains Tax: business asset disposal and investors' relief (£)",
                 "Capital Gains Tax bands: residential property and carried interest",
                 "Capital Gains Tax bands: other gains",
-                "Capital Gains Tax",
-                "Totals",
+                "Capital Gains Tax (£)",
+                "Totals (£)",
                 "Messages from HMRC",
             ),
             sample.map { it.title },
@@ -145,6 +132,12 @@ class LiabilitySummaryRowsTest {
     }
 
     @Test
+    fun `no figure has a pound sign`() {
+        val cells = sample.flatMap { s -> s.rows.flatMap { it.cells } }
+        assertTrue(cells.none { "£" in it }, cells.toString())
+    }
+
+    @Test
     fun `the details say which calculation it is`() {
         val details = section("Calculation details")
         assertEquals(listOf(SAMPLE_LIABILITY_CALCULATION_ID), rowOf(details, "Calculation ID").cells)
@@ -157,48 +150,48 @@ class LiabilitySummaryRowsTest {
 
     @Test
     fun `plain figures are shown as money`() {
-        val income = section("Income received")
-        assertEquals(listOf("£5,000.99"), rowOf(income, "Pay from all employments").cells)
-        assertEquals(listOf("£12,500.00"), rowOf(income, "Total income received").cells)
-        assertEquals(listOf("£12,500.00"), rowOf(section("Taxable income"), "Total taxable income").cells)
+        val income = section("Income received (£)")
+        assertEquals(listOf("5,000.99"), rowOf(income, "Pay from all employments").cells)
+        assertEquals(listOf("12,500.00"), rowOf(income, "Total income received").cells)
+        assertEquals(listOf("12,500.00"), rowOf(section("Taxable income (£)"), "Total taxable income").cells)
     }
 
     @Test
     fun `figures nested in an object are found`() {
-        val reductions = section("Tax reductions")
+        val reductions = section("Tax reductions (£)")
         assertEquals(listOf("20%"), rowOf(reductions, "Marriage Allowance relief rate").cells)
-        assertEquals(listOf("£5,000.99"), rowOf(reductions, "Residential finance costs relief").cells)
-        val charges = section("Tax charges and adjustments")
-        assertEquals(listOf("£12,500.00"), rowOf(charges, "Gross Gift Aid payments").cells)
-        assertEquals(listOf("£5,000.99"), rowOf(charges, "Pension savings charges due after tax paid").cells)
+        assertEquals(listOf("5,000.99"), rowOf(reductions, "Residential finance costs relief").cells)
+        val charges = section("Tax charges and adjustments (£)")
+        assertEquals(listOf("12,500.00"), rowOf(charges, "Gross Gift Aid payments").cells)
+        assertEquals(listOf("5,000.99"), rowOf(charges, "Pension savings charges due after tax paid").cells)
     }
 
     @Test
     fun `tax bands have a row each with income, rate and tax`() {
         val bands = section("Income tax bands: pay, pensions and profit")
-        assertEquals(listOf("Income", "Rate", "Tax"), bands.headings)
+        assertEquals(listOf("Income (£)", "Rate", "Tax (£)"), bands.headings)
         assertEquals(1, bands.rows.size)
-        assertEquals(LiabilityRow("Basic rate", listOf("£12,500.00", "20%", "£5,000.99")), bands.rows[0])
+        assertEquals(LiabilityRow("Basic rate", listOf("12,500.00", "20%", "5,000.99")), bands.rows[0])
     }
 
     @Test
     fun `NIC bands are numbered and have no name`() {
         val bands = section("Class 4 NIC bands")
-        assertEquals(listOf("Income", "Rate", "NIC"), bands.headings)
-        assertEquals(LiabilityRow("Band 1", listOf("£12,500.00", "20%", "£5,000.99")), bands.rows[0])
+        assertEquals(listOf("Income (£)", "Rate", "NIC (£)"), bands.headings)
+        assertEquals(LiabilityRow("Band 1", listOf("12,500.00", "20%", "5,000.99")), bands.rows[0])
     }
 
     @Test
     fun `Capital Gains Tax bands are named`() {
         val bands = section("Capital Gains Tax bands: other gains")
-        assertEquals(LiabilityRow("Lower rate", listOf("£5,000.99", "20%", "£5,000.99")), bands.rows[0])
+        assertEquals(LiabilityRow("Lower rate", listOf("5,000.99", "20%", "5,000.99")), bands.rows[0])
     }
 
     @Test
     fun `student loan repayments are shown by plan`() {
         assertEquals(
-            listOf(LiabilityRow("Plan 1", listOf("£5,000.99"))),
-            section("Student loan repayments").rows,
+            listOf(LiabilityRow("Plan 1", listOf("5,000.99"))),
+            section("Student loan repayments (£)").rows,
         )
     }
 
@@ -225,11 +218,25 @@ class LiabilitySummaryRowsTest {
     fun `only what HMRC returns is shown`() {
         val sections = liabilitySections(summaryOf(minimal()))
         assertEquals(
-            listOf("Calculation details", "Income received", "Allowances and deductions", "Taxable income", "Income tax"),
+            listOf(
+                "Calculation details",
+                "Income received (£)",
+                "Allowances and deductions (£)",
+                "Taxable income (£)",
+                "Income tax (£)",
+            ),
             sections.map { it.title },
         )
         assertEquals(1, sections[1].rows.size)
-        assertEquals(listOf("£50,000.00"), sections[1].rows[0].cells)
+        assertEquals(listOf("50,000.00"), sections[1].rows[0].cells)
+    }
+
+    @Test
+    fun `a section with only a percentage has no pound sign in its title`() {
+        val sections = liabilitySections(
+            summaryOf(minimal(", \"annuityAndRoyaltyPayments\": {\"rate\": 20}"))
+        )
+        assertEquals("Annuity and royalty payments", sections.last().title)
     }
 
     @Test
@@ -239,10 +246,10 @@ class LiabilitySummaryRowsTest {
     }
 
     @Test
-    fun `a negative figure has its minus sign before the pound sign`() {
+    fun `a negative figure keeps its minus sign`() {
         val sections = liabilitySections(summaryOf(minimal(", \"incomeTaxAndClass2NicsDue\": -1234.5")))
-        val due = sections.first { it.title == "Income Tax and National Insurance due" }
-        assertEquals(listOf("-£1,234.50"), due.rows[0].cells)
+        val due = sections.first { it.title == "Income Tax and National Insurance due (£)" }
+        assertEquals(listOf("-1,234.50"), due.rows[0].cells)
     }
 
     @Test
@@ -255,7 +262,7 @@ class LiabilitySummaryRowsTest {
             )
         )
         val bands = sections.first { it.title == "Class 4 NIC bands" }
-        assertEquals(listOf("£1,000.00", "6%", "–"), bands.rows[0].cells)
+        assertEquals(listOf("1,000.00", "6%", "–"), bands.rows[0].cells)
     }
 
     // ── What HMRC adds ────────────────────────────────────────────────────────
@@ -297,7 +304,7 @@ class LiabilitySummaryRowsTest {
     @Test
     fun `a figure of an unexpected type is not hidden`() {
         val sections = liabilitySections(summaryOf(minimal(", \"totalTaxDue\": \"1000\"")))
-        assertNull(sections.firstOrNull { it.title == "Totals" })
+        assertNull(sections.firstOrNull { it.title == "Totals (£)" })
         val other = sections.first { it.title == OTHER_FIGURES_TITLE }
         assertEquals(listOf(LiabilityRow("Total tax due", listOf("1000"))), other.rows)
     }
@@ -321,7 +328,7 @@ class LiabilitySummaryRowsTest {
             )
         )
         val property = sections.first { it.title == "Income tax bands: property" }
-        assertEquals(LiabilityRow("Basic rate", listOf("£100.00", "20%", "£20.00")), property.rows[0])
+        assertEquals(LiabilityRow("Basic rate", listOf("100.00", "20%", "20.00")), property.rows[0])
         assertEquals(listOf("X"), sections.first { it.title == OTHER_FIGURES_TITLE }.rows.map { it.label })
     }
 
@@ -332,10 +339,10 @@ class LiabilitySummaryRowsTest {
         val text = liabilitySummaryAsText(sample)
         val lines = text.lines()
 
-        assertTrue("Income received" in lines, text)
-        assertTrue("Total income received\t£12,500.00" in lines, text)
-        assertTrue("\tIncome\tRate\tTax" in lines, text)
-        assertTrue("Basic rate\t£12,500.00\t20%\t£5,000.99" in lines, text)
+        assertTrue("Income received (£)" in lines, text)
+        assertTrue("Total income received\t12,500.00" in lines, text)
+        assertTrue("\tIncome (£)\tRate\tTax (£)" in lines, text)
+        assertTrue("Basic rate\t12,500.00\t20%\t5,000.99" in lines, text)
         assertTrue(lines.any { it.endsWith("(C22201)") }, text)
     }
 

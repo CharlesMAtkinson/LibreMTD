@@ -527,6 +527,21 @@ class SpreadsheetImporterTest {
         assertEquals(2, IncomeSavingsRepository.currentForTaxYear(userId, taxYear).size)
     }
 
+    @Test
+    fun `a conflict summary shows the amount with thousands separators and no pound sign`() {
+        seedSavings(amount = 1250.0)
+        val wb = exportWorkbook(ExportTable.INCOME_SAVINGS)
+        appendRow(
+            wb.sheetFor(ExportTable.INCOME_SAVINGS),
+            null, LocalDate.of(2026, 5, 1), SavingsCategory.BankBuildingSociety.label, "Interest", 1250.0,
+        )
+
+        val conflict = (import(wb) as ImportResult.ConflictsFound).conflicts.single()
+
+        assertTrue(conflict.summary.endsWith("| 1,250.00"), conflict.summary)
+        assertTrue("£" !in conflict.summary, conflict.summary)
+    }
+
     // ── which sheets are imported ─────────────────────────────────────────
 
     @Test

@@ -28,6 +28,7 @@ import org.charlesatkinson.libremtd.network.TaxLiabilitySummary
 import org.charlesatkinson.libremtd.network.jsonAt
 import org.charlesatkinson.libremtd.network.numberOrNull
 import org.charlesatkinson.libremtd.network.textOrNull
+import org.charlesatkinson.libremtd.utils.formatMoney
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneOffset
@@ -46,6 +47,9 @@ import java.util.Locale
 // figures returned by HMRC", so that a figure HMRC adds later is not hidden
 // from a screen which the user relies on before a declaration which cannot be
 // undone.
+//
+// Money figures have no £ sign. Instead "(£)" is in the title of a section
+// which has money rows, or in the column headings of a table of bands.
 
 /** One row: a label and its cells (one for a plain figure, three for a band). */
 internal data class LiabilityRow(val label: String, val cells: List<String>)
@@ -60,11 +64,8 @@ internal data class LiabilitySection(
 
 // ── Formatting ────────────────────────────────────────────────────────────────
 
-/** Pounds and pence with thousands separators, and a minus sign before the pound sign: -£1,234.56. */
-internal fun formatMoney(value: BigDecimal): String {
-    val text = String.format(Locale.UK, "£%,.2f", value.abs())
-    return if (value.signum() < 0) "-$text" else text
-}
+/** Added to the title of a section which has money rows. */
+private const val MONEY_TITLE_SUFFIX = " (£)"
 
 /** A percentage without needless decimals: 20 gives 20%, and 12.5 gives 12.5%. */
 internal fun formatPercent(value: BigDecimal): String =
@@ -341,15 +342,19 @@ private class Builder(private val taxCalculation: JsonObject) {
     }
 
     fun simple(spec: Simple): LiabilitySection? {
-        val rows = mutableListOf<LiabilityRow>()
+        val rows     = mutableListOf<LiabilityRow>()
+        var hasMoney = false
         for (field in spec.fields) {
             val path    = pathOf(spec.path, field.key)
             val element = jsonAt(taxCalculation, path) ?: continue
             val text    = format(element, field.fmt) ?: continue
             used.add(path)
             rows.add(LiabilityRow(field.label, listOf(text)))
+            if (field.fmt == Fmt.MONEY) hasMoney = true
         }
-        return if (rows.isEmpty()) null else LiabilitySection(spec.title, rows = rows)
+        if (rows.isEmpty()) return null
+        val title = if (hasMoney) spec.title + MONEY_TITLE_SUFFIX else spec.title
+        return LiabilitySection(title, rows = rows)
     }
 
     fun bands(spec: Bands): LiabilitySection? {
@@ -388,7 +393,7 @@ private class Builder(private val taxCalculation: JsonObject) {
         if (rows.isEmpty()) return null
         return LiabilitySection(
             spec.title,
-            headings = listOf("Income", "Rate", if (spec.named) "Tax" else "NIC"),
+            headings = listOf("Income (£)", "Rate", if (spec.named) "Tax (£)" else "NIC (£)"),
             rows     = rows,
         )
     }
@@ -407,7 +412,7 @@ private class Builder(private val taxCalculation: JsonObject) {
             rows.add(LiabilityRow(if (plan != null) humanise(plan) else "Repayment ${index + 1}", listOf(formatMoney(amount))))
         }
 
-        return if (rows.isEmpty()) null else LiabilitySection(spec.title, rows = rows)
+        return if (rows.isEmpty()) null else LiabilitySection(spec.title + MONEY_TITLE_SUFFIX, rows = rows)
     }
 
     /** Every figure HMRC returned which no table used, in HMRC's order. */
