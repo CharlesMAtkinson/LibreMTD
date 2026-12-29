@@ -93,7 +93,7 @@ internal fun obligationsProblem(taxYear: String, obligations: List<Obligation>):
     return ObligationsProblem(
         title   = "Declaration cannot proceed – obligations not fulfilled",
         message = "${unfulfilled.size} quarter(s) are not yet fulfilled:\n\n" +
-                unfulfilled.joinToString("\n") { "  ${it.periodKey}" } +
+                unfulfilled.sortedWith(obligationOrder).joinToString("\n") { "  ${it.displayLabel}" } +
                 "\n\nSubmit to HMRC for each open quarter before making your final declaration.",
     )
 }

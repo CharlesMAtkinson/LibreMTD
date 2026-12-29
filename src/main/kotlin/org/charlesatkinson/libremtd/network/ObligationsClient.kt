@@ -25,6 +25,7 @@ import org.charlesatkinson.libremtd.utils.ApiResult
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Locale
 
 private val logger = KotlinLogging.logger {}
 
@@ -49,68 +50,46 @@ data class ObligationDetail(
     val periodEndDate:   String,
     val dueDate:         String,
     val receivedDate:    String? = null,  // only present on fulfilled obligations
-    val periodKey:       String? = null,
 )
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-private val shortDateFmt = DateTimeFormatter.ofPattern("d MMM")
-
 /**
- * Derives the HMRC period key ("#001" … "#004") from a period start date.
+ * Derives the tax year string ("2025-26") that a date belongs to. The tax
+ * year starts on 6 April.
  *
- * Standard tax-year quarters (6-Apr start):
- *   #001  6 Apr – 5 Jul
- *   #002  6 Jul – 5 Oct
- *   #003  6 Oct – 5 Jan
- *   #004  6 Jan – 5 Apr
+ * Pass a period's END date. A calendar update period can start on 1 April,
+ * which is in the previous tax year, but every period ends in the tax year
+ * it belongs to.
  *
  * internal (not private) so ObligationsClientTest can exercise it directly.
  */
-internal fun derivePeriodKey(startDate: LocalDate): String {
-    val m = startDate.monthValue
-    val d = startDate.dayOfMonth
-    return when {
-        (m == 4  && d >= 6) || m in 5..6  -> "#001"
-        (m == 7  && d >= 6) || m in 8..9  -> "#002"
-        (m == 10 && d >= 6) || m in 11..12 -> "#003"
-        else                                -> "#004"   // Jan 1–5, Jan 6 – Mar, Apr 1–5
-    }
-}
-
-/**
- * Derives the tax year string ("2025-26") that a period start date belongs to.
- * The tax year starts on 6 April.
- *
- * internal (not private) so ObligationsClientTest can exercise it directly.
- */
-internal fun deriveTaxYear(startDate: LocalDate): String {
-    val m = startDate.monthValue
-    val d = startDate.dayOfMonth
-    val y = startDate.year
+internal fun deriveTaxYear(date: LocalDate): String {
+    val m = date.monthValue
+    val d = date.dayOfMonth
+    val y = date.year
     val startYear = if (m > 4 || (m == 4 && d >= 6)) y else y - 1
     return "$startYear-${(startYear + 1).toString().takeLast(2)}"
 }
 
 /**
+ * The label for a period, e.g. "2026-27: 6 Apr to 5 Jul". Month names are
+ * always British English, whatever the user's locale, to match the rest of
+ * LibreMTD's text.
+ */
+private fun periodLabel(taxYear: String, start: LocalDate, end: LocalDate): String {
+    val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+    return "$taxYear: ${start.format(dayMonth)} to ${end.format(dayMonth)}"
+}
+
+/**
  * Builds an [Obligation] from one HMRC [ObligationDetail].
  *
- * The tax year and period key are both derived from the obligation's OWN
- * dates, never assumed from the tax year the caller happened to request
- * obligations for. This matters because HMRC's sandbox test data does not
- * necessarily respect the fromDate/toDate query parameters — it can return
- * obligations dated in a completely different tax year to the one
- * requested — and previously LibreMTD stored whatever tax year the pane
- * was currently showing alongside those dates regardless, producing a
- * Period row whose taxYear and startDate/endDate disagreed with each
- * other.
- *
- * [Obligation.periodKey] holds the short HMRC code (e.g. "#001"), suitable
- * for storing in the database. [Obligation.displayLabel] holds the
- * human-readable summary shown in the Obligations table
- * ("2026-27  #001  6 Apr to 5 Jul"). These were previously conflated into
- * a single field, which is what caused the full display text to be
- * written into the database's periodKey column.
+ * The tax year is derived from the obligation's OWN dates, never assumed
+ * from the tax year the caller happened to request obligations for. HMRC's
+ * sandbox test data does not necessarily respect the fromDate/toDate query
+ * parameters, so it can return obligations dated in a completely different
+ * tax year.
  *
  * internal (not private) so ObligationsClientTest can exercise it directly,
  * without needing to mock an HTTP response.
@@ -122,36 +101,25 @@ internal fun buildObligation(detail: ObligationDetail): Obligation {
         else        -> ObligationStatus.Open
     }
 
-    return try {
-        val start   = LocalDate.parse(detail.periodStartDate)
-        val end     = LocalDate.parse(detail.periodEndDate)
-        val taxYear = deriveTaxYear(start)
-        val key     = detail.periodKey ?: derivePeriodKey(start)
-
-        Obligation(
-            periodKey    = key,
-            displayLabel = "$taxYear  $key  ${start.format(shortDateFmt)} to ${end.format(shortDateFmt)}",
-            taxYear      = taxYear,
-            start        = detail.periodStartDate,
-            end          = detail.periodEndDate,
-            due          = detail.dueDate,
-            status       = status,
-        )
+    val (taxYear, label) = try {
+        val start = LocalDate.parse(detail.periodStartDate)
+        val end   = LocalDate.parse(detail.periodEndDate)
+        val year  = deriveTaxYear(end)
+        year to periodLabel(year, start, end)
     } catch (_: DateTimeParseException) {
-        // Dates didn't parse — fall back to something that displays without
-        // crashing. taxYear is deliberately left blank so a caller can tell
-        // that this obligation's tax year is unknown.
-        val fallbackKey = detail.periodKey ?: detail.periodStartDate
-        Obligation(
-            periodKey    = fallbackKey,
-            displayLabel = fallbackKey,
-            taxYear      = "",
-            start        = detail.periodStartDate,
-            end          = detail.periodEndDate,
-            due          = detail.dueDate,
-            status       = status,
-        )
+        // Dates didn't parse: show them as HMRC sent them. taxYear is left
+        // blank so a caller can tell that it is unknown.
+        "" to "${detail.periodStartDate} to ${detail.periodEndDate}"
     }
+
+    return Obligation(
+        displayLabel = label,
+        taxYear      = taxYear,
+        start        = detail.periodStartDate,
+        end          = detail.periodEndDate,
+        due          = detail.dueDate,
+        status       = status,
+    )
 }
 
 // ── Client ────────────────────────────────────────────────────────────────────
@@ -212,7 +180,7 @@ class ObligationsClient(private val apiClient: HmrcApiClient) {
                 val body = response.body().trim()
                 if (body.isNotEmpty()) append(":\n$body")
             }
-            logger.error { "Obligations fetch failed: ${response.statusCode()} — ${response.body()}" }
+            logger.error { "Obligations fetch failed: ${response.statusCode()} – ${response.body()}" }
             return ApiResult.Failure(msg)
         }
 

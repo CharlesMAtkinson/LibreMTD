@@ -18,26 +18,18 @@
 package org.charlesatkinson.libremtd.ui.components
 
 /**
- * One HMRC quarterly obligation.
+ * One HMRC quarterly obligation. Obligations are fetched live from HMRC and
+ * are not stored in the database.
  *
- * [periodKey] is the short HMRC code for this period, e.g. "#001". It is
- * shown in the Obligations table and used by the final declaration check.
- * Obligations are fetched live from HMRC and are not stored in the database.
- *
- * [displayLabel] is the fuller human-readable summary shown in the
- * Obligations table, e.g. "2026-27  #001  6 Apr to 5 Jul". Kept separate
- * from [periodKey] so that persisting an obligation to the database can
- * never accidentally store the display text instead of the actual code —
- * see network.buildObligation's doc comment for the bug this fixes.
+ * [displayLabel] is what the user sees, e.g. "2026-27: 6 Apr to 5 Jul".
  *
  * [taxYear] is the tax year this obligation's OWN dates fall in, derived
- * from [start] rather than assumed from whatever tax year the caller
- * requested obligations for. HMRC's sandbox test data does not necessarily
- * respect the requested date range, so this can legitimately differ from
- * the tax year currently being viewed in the Submissions pane.
+ * from [end]. HMRC's sandbox test data does not necessarily respect the
+ * requested date range, so it can differ from the tax year being viewed.
+ *
+ * [start], [end] and [due] are ISO dates as sent by HMRC.
  */
 data class Obligation(
-    val periodKey:    String,
     val displayLabel: String,
     val taxYear:      String,
     val start:        String,
@@ -47,3 +39,10 @@ data class Obligation(
 )
 
 enum class ObligationStatus { Open, Fulfilled, Overdue }
+
+/**
+ * Date order, by end date and then start date. The end date comes first
+ * because cumulative periods can all start on the same day. ISO dates sort
+ * correctly as text.
+ */
+val obligationOrder: Comparator<Obligation> = compareBy<Obligation>({ it.end }, { it.start })

@@ -32,17 +32,23 @@ import org.junit.jupiter.api.Test
  */
 class FinalDeclarationObligationsCheckTest {
 
-    private fun obligation(key: String, status: ObligationStatus) = Obligation(
-        periodKey = key,
-        displayLabel = "2026-27  $key",
+    private val q1 = "2026-27: 6 Apr to 5 Jul"
+    private val q2 = "2026-27: 6 Jul to 5 Oct"
+    private val q3 = "2026-27: 6 Oct to 5 Jan"
+    private val q4 = "2026-27: 6 Jan to 5 Apr"
+
+    private val endDates = mapOf(q1 to "2026-07-05", q2 to "2026-10-05", q3 to "2027-01-05", q4 to "2027-04-05")
+
+    private fun obligation(label: String, status: ObligationStatus) = Obligation(
+        displayLabel = label,
         taxYear = "2026-27",
         start = "2026-04-06",
-        end = "2026-07-05",
+        end = endDates.getValue(label),
         due = "2026-08-07",
         status = status,
     )
 
-    private fun allFulfilled() = listOf("#001", "#002", "#003", "#004").map { obligation(it, ObligationStatus.Fulfilled) }
+    private fun allFulfilled() = listOf(q1, q2, q3, q4).map { obligation(it, ObligationStatus.Fulfilled) }
 
     // ── not loaded ────────────────────────────────────────────────────────
 
@@ -67,36 +73,35 @@ class FinalDeclarationObligationsCheckTest {
     fun `an open quarter is a problem and is named`() {
         val problem = obligationsProblem(
             "2026-27",
-            allFulfilled().dropLast(1) + obligation("#004", ObligationStatus.Open),
+            allFulfilled().dropLast(1) + obligation(q4, ObligationStatus.Open),
         )!!
 
         assertTrue(problem.title.contains("not fulfilled"))
         assertTrue(problem.message.contains("1 quarter(s) are not yet fulfilled"))
-        assertTrue(problem.message.contains("#004"))
-        assertFalse(problem.message.contains("#001"))
+        assertTrue(problem.message.contains(q4))
+        assertFalse(problem.message.contains(q1))
     }
 
     @Test
     fun `an overdue quarter counts as not fulfilled`() {
-        val problem = obligationsProblem("2026-27", listOf(obligation("#001", ObligationStatus.Overdue)))!!
+        val problem = obligationsProblem("2026-27", listOf(obligation(q1, ObligationStatus.Overdue)))!!
 
-        assertTrue(problem.message.contains("#001"))
+        assertTrue(problem.message.contains(q1))
     }
 
     @Test
-    fun `every unfulfilled quarter is listed`() {
+    fun `every unfulfilled quarter is listed in date order`() {
         val problem = obligationsProblem(
             "2026-27",
             listOf(
-                obligation("#001", ObligationStatus.Fulfilled),
-                obligation("#002", ObligationStatus.Open),
-                obligation("#003", ObligationStatus.Overdue),
+                obligation(q3, ObligationStatus.Overdue),
+                obligation(q1, ObligationStatus.Fulfilled),
+                obligation(q2, ObligationStatus.Open),
             ),
         )!!
 
         assertTrue(problem.message.contains("2 quarter(s) are not yet fulfilled"))
-        assertTrue(problem.message.contains("#002"))
-        assertTrue(problem.message.contains("#003"))
+        assertTrue(problem.message.contains("  $q2\n  $q3"))
     }
 
     // ── fine ──────────────────────────────────────────────────────────────
@@ -108,13 +113,13 @@ class FinalDeclarationObligationsCheckTest {
 
     @Test
     fun `a single fulfilled obligation is no problem`() {
-        assertNull(obligationsProblem("2026-27", listOf(obligation("#001", ObligationStatus.Fulfilled))))
+        assertNull(obligationsProblem("2026-27", listOf(obligation(q1, ObligationStatus.Fulfilled))))
     }
 
     @Test
     fun `the two problems have different titles`() {
         val notLoaded = obligationsProblem("2026-27", emptyList())!!
-        val open      = obligationsProblem("2026-27", listOf(obligation("#001", ObligationStatus.Open)))!!
+        val open      = obligationsProblem("2026-27", listOf(obligation(q1, ObligationStatus.Open)))!!
 
         assertTrue(notLoaded.title != open.title)
     }
@@ -123,7 +128,7 @@ class FinalDeclarationObligationsCheckTest {
     fun `the messages use no em-dashes`() {
         val all = listOf(
             obligationsProblem("2026-27", emptyList())!!,
-            obligationsProblem("2026-27", listOf(obligation("#001", ObligationStatus.Open)))!!,
+            obligationsProblem("2026-27", listOf(obligation(q1, ObligationStatus.Open)))!!,
         )
 
         all.forEach {

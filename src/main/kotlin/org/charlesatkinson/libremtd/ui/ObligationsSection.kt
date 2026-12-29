@@ -20,9 +20,11 @@
 package org.charlesatkinson.libremtd.ui
 
 import javafx.application.Platform
+import javafx.beans.property.SimpleObjectProperty
 import javafx.geometry.Pos
 import javafx.scene.control.Button
 import javafx.scene.control.Label
+import javafx.scene.control.TableCell
 import javafx.scene.control.TableColumn
 import javafx.scene.control.TableView
 import javafx.scene.layout.HBox
@@ -67,24 +69,32 @@ class ObligationsSection(
     fun currentObligations(): List<Obligation> =
         if (::table.isInitialized) table.items.toList() else emptyList()
 
+    /**
+     * The column's value is the whole obligation, not its label, so that
+     * sorting can go by date. Sorting the label text would put January
+     * before July.
+     */
+    private fun periodColumn() = TableColumn<Obligation, Obligation>("Period").apply {
+        prefWidth = 240.0
+        setCellValueFactory { SimpleObjectProperty(it.value) }
+        setCellFactory {
+            object : TableCell<Obligation, Obligation>() {
+                override fun updateItem(item: Obligation?, empty: Boolean) {
+                    super.updateItem(item, empty)
+                    text = if (empty || item == null) null else item.displayLabel
+                }
+            }
+        }
+        comparator = obligationOrder
+    }
+
     fun build(taxYear: String): VBox {
         table = TableView<Obligation>().apply {
             prefHeight = 160.0
             minHeight  = 160.0
             placeholder = wrappingLabel("Connect to HMRC to load obligations")
             columns.addAll(
-                TableColumn<Obligation, String>("Period").apply {
-                    prefWidth = 240.0
-                    setCellValueFactory { it.value.displayLabel.toObservable() }
-                },
-                TableColumn<Obligation, String>("Start").apply {
-                    prefWidth = 100.0
-                    setCellValueFactory { it.value.start.toObservable() }
-                },
-                TableColumn<Obligation, String>("End").apply {
-                    prefWidth = 100.0
-                    setCellValueFactory { it.value.end.toObservable() }
-                },
+                periodColumn(),
                 TableColumn<Obligation, String>("Due").apply {
                     prefWidth = 100.0
                     setCellValueFactory { it.value.due.toObservable() }
@@ -123,13 +133,13 @@ class ObligationsSection(
 
     fun refresh(taxYear: String) {
         if (!TokenStore.isConnected()) {
-            logger.info { "ObligationsSection.refresh: skipped — not connected" }
+            logger.info { "ObligationsSection.refresh: skipped – not connected" }
             return
         }
 
         // Shown the instant a refresh starts, on the FX thread regardless of
         // which thread called refresh(). Held on screen for at least
-        // minRefreshDisplayMs below — updating the *table* is never delayed,
+        // minRefreshDisplayMs below. Updating the *table* is never delayed,
         // only this status text, so the message has time to be read even
         // when the underlying fetch (e.g. HMRC's sandbox) returns almost
         // instantly.
@@ -156,12 +166,12 @@ class ObligationsSection(
         scope.launch {
             val settings = withContext(Dispatchers.IO) { settingsRepository.load(userId) }
             val nino = settings?.nino?.takeIf { it.isNotBlank() } ?: run {
-                logger.warn { "ObligationsSection.refresh: skipped — NINO not set" }
+                logger.warn { "ObligationsSection.refresh: skipped – NINO not set" }
                 showStatusAfterMinDisplay("NINO not set – go to Settings", "status-error")
                 return@launch
             }
             val client = getApiClient() ?: run {
-                logger.warn { "ObligationsSection.refresh: skipped — API client returned null" }
+                logger.warn { "ObligationsSection.refresh: skipped – API client returned null" }
                 showStatusAfterMinDisplay("Could not connect – check Settings", "status-error")
                 return@launch
             }
@@ -186,8 +196,8 @@ class ObligationsSection(
                 is ApiResult.Success -> {
                     val obligations = result.data
 
-                    // Table updates immediately — no reason to hold this
-                    // back while the status message's minimum display time
+                    // Table updates immediately: no reason to hold this back
+                    // while the status message's minimum display time
                     // finishes elapsing.
                     Platform.runLater { table.items.setAll(obligations) }
 

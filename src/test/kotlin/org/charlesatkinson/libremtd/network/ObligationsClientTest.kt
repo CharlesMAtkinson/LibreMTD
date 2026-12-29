@@ -21,70 +21,58 @@ package org.charlesatkinson.libremtd.network
 
 import org.charlesatkinson.libremtd.ui.components.ObligationStatus
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.util.Locale
 
 /**
- * Pure tests for [buildObligation] — no HTTP involved. These exist
- * specifically to prove the fix for the bug where the tax year assumed
- * for a period was taken from the caller's request rather than the
- * obligation's own dates, and where the database's periodKey column could
- * end up holding a full display label instead of a short HMRC code.
+ * Pure tests for [buildObligation]: no HTTP involved.
  */
 class ObligationsClientTest {
 
     private fun detail(
         periodStartDate: String,
         periodEndDate:   String,
-        dueDate:         String = "2026-08-05",
         status:          String = "Open",
-        periodKey:       String? = null,
     ) = ObligationDetail(
         status          = status,
         periodStartDate = periodStartDate,
         periodEndDate   = periodEndDate,
-        dueDate         = dueDate,
-        periodKey       = periodKey,
+        dueDate         = "2026-08-07",
     )
 
-    @Test
-    fun `taxYear is derived from the obligation's own start date, not assumed from context`() {
-        // This is the exact case from the bug report: HMRC's sandbox
-        // returned an obligation dated in 2018-19 in response to a request
-        // for 2026-27. taxYear must reflect the dates actually returned.
-        val obligation = buildObligation(
-            detail(periodStartDate = "2018-04-06", periodEndDate = "2018-07-05")
-        )
+    private fun label(start: String, end: String) = buildObligation(detail(start, end)).displayLabel
 
-        assertEquals("2018-19", obligation.taxYear)
+    @Test
+    fun `taxYear comes from the obligation's own dates`() {
+        assertEquals("2018-19", buildObligation(detail("2018-04-06", "2018-07-05")).taxYear)
     }
 
     @Test
-    fun `periodKey is the short HMRC code, not the display label`() {
-        val obligation = buildObligation(
-            detail(periodStartDate = "2026-04-06", periodEndDate = "2026-07-05", periodKey = "#001")
-        )
-
-        assertEquals("#001", obligation.periodKey)
-        assertTrue(obligation.periodKey.length < 10, "periodKey should be a short code, not a label")
+    fun `a calendar period starting on 1 April belongs to the new tax year`() {
+        assertEquals("2026-27: 1 Apr to 30 Jun", label("2026-04-01", "2026-06-30"))
     }
 
     @Test
-    fun `periodKey is derived from the start date when HMRC does not supply one`() {
-        val obligation = buildObligation(
-            detail(periodStartDate = "2026-10-06", periodEndDate = "2027-01-05", periodKey = null)
-        )
-
-        assertEquals("#003", obligation.periodKey)
+    fun `the last quarter belongs to the tax year which began the previous April`() {
+        assertEquals("2026-27: 6 Jan to 5 Apr", label("2027-01-06", "2027-04-05"))
+        assertEquals("2026-27: 1 Jan to 31 Mar", label("2027-01-01", "2027-03-31"))
     }
 
     @Test
-    fun `displayLabel combines the derived tax year, period key and formatted dates`() {
-        val obligation = buildObligation(
-            detail(periodStartDate = "2026-04-06", periodEndDate = "2026-07-05", periodKey = "#001")
-        )
+    fun `a period spanning two calendar years has one tax year`() {
+        assertEquals("2026-27: 6 Oct to 5 Jan", label("2026-10-06", "2027-01-05"))
+    }
 
-        assertEquals("2026-27  #001  6 Apr to 5 Jul", obligation.displayLabel)
+    @Test
+    fun `month names are British English whatever the default locale`() {
+        val previous = Locale.getDefault(Locale.Category.FORMAT)
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.FRANCE)
+
+            assertEquals("2026-27: 1 Jul to 30 Sept", label("2026-07-01", "2026-09-30"))
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous)
+        }
     }
 
     @Test
@@ -100,12 +88,10 @@ class ObligationsClientTest {
     }
 
     @Test
-    fun `unparseable dates fall back without throwing, and report a blank tax year`() {
-        val obligation = buildObligation(
-            detail(periodStartDate = "not-a-date", periodEndDate = "also-not-a-date", periodKey = "#001")
-        )
+    fun `unparseable dates are shown as sent, with a blank tax year`() {
+        val obligation = buildObligation(detail("not-a-date", "also-not-a-date"))
 
         assertEquals("", obligation.taxYear)
-        assertEquals("#001", obligation.periodKey)
+        assertEquals("not-a-date to also-not-a-date", obligation.displayLabel)
     }
 }
