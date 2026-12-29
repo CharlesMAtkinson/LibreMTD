@@ -265,10 +265,10 @@ class LoginScreen(
 
                     lockOutcome is UserInstanceLock.Outcome.HeldElsewhere -> {
                         logger.warn { "Login refused for ${user.username}: already logged in in ${lockOutcome.holder}" }
-                        showStatus(
-                            "${user.username} is already logged in in another LibreMTD window " +
-                                    "(${lockOutcome.holder}).  Close that window first."
-                        )
+                    showStatus(
+                        "${user.username} is already logged in in another LibreMTD window " +
+                                "(${lockOutcome.holder}).  Close that window first."
+                    )
                         passwordField.clear()
                     }
 

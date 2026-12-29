@@ -24,10 +24,15 @@ import mu.KotlinLogging
 import org.charlesatkinson.libremtd.security.FraudPreventionHeaders
 import org.charlesatkinson.libremtd.security.OAuth2Handler
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.utils.HTTP_CONNECT_TIMEOUT
+import org.charlesatkinson.libremtd.utils.HTTP_REQUEST_DEADLINE
 import org.charlesatkinson.libremtd.utils.PendingHmrcWork
+import org.charlesatkinson.libremtd.utils.sendWithDeadline
+import java.net.ConnectException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
+import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
@@ -43,7 +48,7 @@ private val logger = KotlinLogging.logger {}
 sealed class HmrcPostResult {
     /**
      * The request was never sent, so HMRC cannot have it: no valid token,
-     * or the request could not be put together.
+     * the request could not be put together, or no connection could be made.
      */
     data class NotSent(val reason: String, val cause: Throwable? = null) : HmrcPostResult()
 
@@ -51,9 +56,9 @@ sealed class HmrcPostResult {
     data class Responded(val response: HttpResponse<String>) : HmrcPostResult()
 
     /**
-     * The request was sent, or may have been, but no reply was received
-     * (a timeout, a dropped connection, any exception during the exchange).
-     * HMRC may or may not have processed it.
+     * The request was sent, or may have been, but no complete reply was
+     * received (a timeout, a dropped connection, or another exception during
+     * the exchange). HMRC may or may not have processed it.
      */
     data class Unknown(val cause: Throwable) : HmrcPostResult()
 }
@@ -63,12 +68,13 @@ class HmrcApiClient(
     private val isSandbox:      Boolean = Config.hmrcSandbox,
     private val oauth2Handler:  OAuth2Handler,
     private val fraudHeaders:   FraudPreventionHeaders,
+    // The last two are parameters so that tests can change them
+    private val baseUrl:         String = if (isSandbox) Config.HMRC_SANDBOX_URL
+    else Config.HMRC_PRODUCTION_URL,
+    private val requestDeadline: Duration = HTTP_REQUEST_DEADLINE,
 ) {
-    private val baseUrl = if (isSandbox) Config.HMRC_SANDBOX_URL
-    else           Config.HMRC_PRODUCTION_URL
-
     private val httpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(30))
+        .connectTimeout(HTTP_CONNECT_TIMEOUT)
         .build()
 
     /**
@@ -101,7 +107,7 @@ class HmrcApiClient(
     private fun applyFraudPreventionHeaders(builder: HttpRequest.Builder, context: ClientContext) {
         val headers = fraudHeaders.buildHeaders(context)
 
-        logger.info {
+        logger.debug {
             val curlFlags = headers.entries.joinToString(" \\\n  ") { (name, value) ->
                 "-H \"$name: $value\""
             }
@@ -113,8 +119,8 @@ class HmrcApiClient(
 
     /**
      * Makes an authenticated GET request to the HMRC API.
-     * Automatically refreshes the token if expired.
-     * Returns the response body as a String, or null on failure.
+     * Returns the response, or null on failure, including when no complete
+     * reply arrives before the deadline.
      *
      * A GET changes nothing at HMRC, so it is not registered as pending
      * work: losing one costs nothing.
@@ -155,13 +161,15 @@ class HmrcApiClient(
         }
 
         try {
-            val response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+            val response = httpClient.sendWithDeadline(builder.build(), requestDeadline)
             logger.info { "GET $path → ${response.statusCode()}" }
             ResponseStatusNullOr504.record("GET", path, body = null, statusCode = response.statusCode())
             response
         } catch (e: Exception) {
             logger.error(e) { "GET $path failed" }
-            ResponseStatusNullOr504.record("GET", path, body = null, statusCode = null)
+            if (!wasNeverSent(e)) {
+                ResponseStatusNullOr504.record("GET", path, body = null, statusCode = null)
+            }
             null
         }
     }
@@ -292,7 +300,7 @@ class HmrcApiClient(
             // if (path.endsWith("/final-declaration")) throw java.io.IOException("test")
             // if (path.contains("/cumulative/")) throw java.io.IOException("test")
             val response = PendingHmrcWork.shared.track(null) {
-                httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+                httpClient.sendWithDeadline(request, requestDeadline)
             }
             logger.info { "$method $path → ${response.statusCode()}" }
             if (response.statusCode() !in successCodes) {
@@ -302,8 +310,18 @@ class HmrcApiClient(
             HmrcPostResult.Responded(response)
         } catch (e: Exception) {
             logger.error(e) { "$method $path failed" }
-            ResponseStatusNullOr504.record(method, path, body = body, statusCode = null)
-            HmrcPostResult.Unknown(e)
+            if (wasNeverSent(e)) {
+                HmrcPostResult.NotSent("Could not connect to HMRC.", e)
+            } else {
+                ResponseStatusNullOr504.record(method, path, body = body, statusCode = null)
+                HmrcPostResult.Unknown(e)
+            }
         }
+    }
+
+    companion object {
+        /** True if [e] shows that no connection was made, so nothing was sent. */
+        internal fun wasNeverSent(e: Throwable): Boolean =
+            e is ConnectException || e is HttpConnectTimeoutException
     }
 }

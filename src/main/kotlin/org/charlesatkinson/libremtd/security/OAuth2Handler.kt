@@ -34,7 +34,10 @@ import mu.KotlinLogging
 import org.charlesatkinson.libremtd.ui.components.UiPreferences
 import org.charlesatkinson.libremtd.utils.AppPaths
 import org.charlesatkinson.libremtd.utils.Config
+import org.charlesatkinson.libremtd.utils.HTTP_CONNECT_TIMEOUT
+import org.charlesatkinson.libremtd.utils.HTTP_REQUEST_DEADLINE
 import org.charlesatkinson.libremtd.utils.UserLogging
+import org.charlesatkinson.libremtd.utils.sendWithDeadline
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -56,9 +59,14 @@ class OAuth2Handler(
     private val prefs:        UiPreferences,
     private val redirectUri:  String  = Config.hmrcRedirectUri,
     private val isSandbox:    Boolean = Config.hmrcSandbox,
+    // The last two are parameters so that tests can change them
+    private val tokenUrl:        String = "${
+        if (isSandbox) Config.HMRC_SANDBOX_OAUTH_URL else Config.HMRC_PRODUCTION_OAUTH_URL
+    }/oauth/token",
+    private val requestDeadline: Duration = HTTP_REQUEST_DEADLINE,
 ) {
     private val httpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(30))
+        .connectTimeout(HTTP_CONNECT_TIMEOUT)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -66,7 +74,6 @@ class OAuth2Handler(
     private val oauthBaseUrl = if (isSandbox) Config.HMRC_SANDBOX_OAUTH_URL
     else           Config.HMRC_PRODUCTION_OAUTH_URL
     private val authUrl  = "$oauthBaseUrl/oauth/authorize"
-    private val tokenUrl = "$oauthBaseUrl/oauth/token"
 
     // PKCE state — generated fresh for each authorize() call
     private var codeVerifier:  String = ""
@@ -353,7 +360,12 @@ class OAuth2Handler(
 
     // ── Token exchange ────────────────────────────────────────────────────────
 
-    private suspend fun exchangeCodeForToken(code: String): OAuth2Result? {
+    /**
+     * Exchanges an authorisation [code] for an access token. Returns null on
+     * failure, including when no complete reply arrives before the deadline.
+     * Internal so that it can be tested without a browser window.
+     */
+    internal suspend fun exchangeCodeForToken(code: String): OAuth2Result? {
         return try {
             val requestBody = formBody(
                 "grant_type"    to "authorization_code",
@@ -388,7 +400,7 @@ class OAuth2Handler(
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build()
-        return httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+        return httpClient.sendWithDeadline(request, requestDeadline)
     }
 
     private fun formBody(vararg pairs: Pair<String, String>): String =
