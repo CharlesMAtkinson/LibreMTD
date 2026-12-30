@@ -52,9 +52,11 @@ import org.charlesatkinson.libremtd.ui.components.DividendCategory
 import org.charlesatkinson.libremtd.ui.components.DividendForeignCategory
 import org.charlesatkinson.libremtd.ui.components.DividendScalarCategory
 import org.charlesatkinson.libremtd.ui.components.FinalDeclarationLock
+import org.charlesatkinson.libremtd.ui.components.ForeignDividendInput
 import org.charlesatkinson.libremtd.ui.components.TaxYearSelector
 import org.charlesatkinson.libremtd.ui.components.hintLabel
 import org.charlesatkinson.libremtd.ui.components.infoPopup
+import org.charlesatkinson.libremtd.ui.components.validateForeignDividend
 import org.charlesatkinson.libremtd.ui.components.wrappingLabel
 import org.charlesatkinson.libremtd.ui.components.wrongTaxYearMessage
 import org.charlesatkinson.libremtd.utils.formatMoney
@@ -178,11 +180,9 @@ class DividendIncomePane(
 
             sectionHeading("Foreign dividends"),
             hintLabel(
-                "Dividends from overseas companies, and dividend income received whilst abroad. " +
-                        "Each entry covers one country. Amount before tax, tax taken off, and special " +
-                        "withholding tax are optional – enter them if known. Taxable amount is required. " +
-                        "Tick 'foreign tax credit relief claimed' only if you are claiming relief for " +
-                        "overseas tax already paid – confirm with your tax adviser if unsure."
+                "Dividends from overseas companies and dividend income received whilst abroad. " +
+                        "Amount before tax, tax taken off and special withholding tax are optional " +
+                        "– enter them if known. Taxable amount is required. "
             ),
             buildForeignEntryForm(),
             buildForeignEntriesTable(),
@@ -936,65 +936,48 @@ class DividendIncomePane(
         )
     }
 
+    /** The foreign form's text, ready for [validateForeignDividend]. */
+    private fun readForeignForm() = ForeignDividendInput(
+        date                  = foreignDateField.text.trim(),
+        hasCategory           = foreignCategoryPicker.value != null,
+        countryCode           = foreignCountryField.text.trim().uppercase(),
+        amountBeforeTax       = foreignAmountBeforeField.text.trim(),
+        taxTakenOff           = foreignTaxTakenField.text.trim(),
+        specialWithholdingTax = foreignSwtField.text.trim(),
+        taxableAmount         = foreignTaxableField.text.trim(),
+    )
+
     private fun handleForeignAdd() {
-        val category      = foreignCategoryPicker.value
-        val countryRaw    = foreignCountryField.text.trim().uppercase()
-        val dateText      = foreignDateField.text.trim()
-        val amtBeforeText = foreignAmountBeforeField.text.trim()
-        val taxTakenText  = foreignTaxTakenField.text.trim()
-        val swtText       = foreignSwtField.text.trim()
-        val taxableText   = foreignTaxableField.text.trim()
-        val ftcr          = foreignFtcrCheck.isSelected
-
-        val amtBefore = parseMoney(amtBeforeText)?.toDouble()
-        val taxTaken  = parseMoney(taxTakenText)?.toDouble()
-        val swt       = parseMoney(swtText)?.toDouble()
-        val taxable   = parseMoney(taxableText)?.toDouble()
-
-        val errors = mutableListOf<String>()
-        // Checked in the same order as the form and table:
-        // Date, Type, Country, Amount before tax, Tax taken off, SWT, Taxable.
-        if (dateText.isBlank())           errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText))  errors += "Date must be in format YYYY-MM-DD."
-        if (category == null)             errors += "Please select a type."
-        if (countryRaw.isBlank())         errors += "Please enter a country code."
-        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
-            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
-        if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
-        if (hasFractionOfPenny(parseMoney(amtBeforeText))) errors += "Amount before tax must have no more than two decimal places."
-        if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
-        if (hasFractionOfPenny(parseMoney(taxTakenText))) errors += "Tax taken off must have no more than two decimal places."
-        if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
-        if (hasFractionOfPenny(parseMoney(swtText))) errors += "Special withholding tax must have no more than two decimal places."
-        if (taxableText.isBlank())        errors += "Please enter the taxable amount."
-        else if (taxable == null)         errors += "Taxable amount must be a number."
-        else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
-        else if (hasFractionOfPenny(parseMoney(taxableText))) errors += "Taxable amount must have no more than two decimal places."
-
+        val input  = readForeignForm()
+        val errors = validateForeignDividend(input)
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
-        val derivedTaxYear = taxYearForDate(dateText)
+        val derivedTaxYear = taxYearForDate(input.date)
         if (derivedTaxYear != currentTaxYear) {
             Dialogs.showError(
-                wrongTaxYearMessage(dateText, derivedTaxYear, currentTaxYear),
+                wrongTaxYearMessage(input.date, derivedTaxYear, currentTaxYear),
                 title = "Wrong tax year"
             )
             return
         }
+
+        // Read on the UI thread, before the background work starts.
+        val category = foreignCategoryPicker.value
+        val ftcr     = foreignFtcrCheck.isSelected
 
         scope.launch(Dispatchers.IO) {
             try {
                 val entry = IncomeDividendForeignRepository.record(
                     userId                 = userId,
                     taxYear                = derivedTaxYear,
-                    category               = category!!.dbKey,
-                    countryCode            = countryRaw,
-                    amountBeforeTax        = amtBefore,
-                    taxTakenOff            = taxTaken,
-                    specialWithholdingTax  = swt,
+                    category               = category.dbKey,
+                    countryCode            = input.countryCode,
+                    amountBeforeTax        = parseMoney(input.amountBeforeTax)?.toDouble(),
+                    taxTakenOff            = parseMoney(input.taxTakenOff)?.toDouble(),
+                    specialWithholdingTax  = parseMoney(input.specialWithholdingTax)?.toDouble(),
                     foreignTaxCreditRelief = ftcr,
-                    taxableAmount          = taxable!!,
-                    transactionDate        = dateText,
+                    taxableAmount          = parseMoney(input.taxableAmount)!!.toDouble(),
+                    transactionDate        = input.date,
                 )
                 kotlinx.coroutines.withContext(Dispatchers.JavaFx) {
                     foreignEntries.add(entry)
@@ -1060,50 +1043,22 @@ class DividendIncomePane(
     private fun handleSaveForeignEdit() {
         val existingId = editingForeignEntryId ?: return
 
-        val category      = foreignCategoryPicker.value
-        val countryRaw    = foreignCountryField.text.trim().uppercase()
-        val dateText      = foreignDateField.text.trim()
-        val amtBeforeText = foreignAmountBeforeField.text.trim()
-        val taxTakenText  = foreignTaxTakenField.text.trim()
-        val swtText       = foreignSwtField.text.trim()
-        val taxableText   = foreignTaxableField.text.trim()
-        val ftcr          = foreignFtcrCheck.isSelected
-
-        val amtBefore = parseMoney(amtBeforeText)?.toDouble()
-        val taxTaken  = parseMoney(taxTakenText)?.toDouble()
-        val swt       = parseMoney(swtText)?.toDouble()
-        val taxable   = parseMoney(taxableText)?.toDouble()
-
-        val errors = mutableListOf<String>()
-        // Checked in the same order as the form and table:
-        // Date, Type, Country, Amount before tax, Tax taken off, SWT, Taxable.
-        if (dateText.isBlank())           errors += "Please enter a transaction date."
-        else if (!isValidDate(dateText))  errors += "Date must be in format YYYY-MM-DD."
-        if (category == null)             errors += "Please select a type."
-        if (countryRaw.isBlank())         errors += "Please enter a country code."
-        else if (countryRaw.length != 3 || !countryRaw.all { it.isLetter() })
-            errors += "Country code must be exactly 3 letters (e.g. FRA, DEU, USA)."
-        if (amtBeforeText.isNotBlank() && amtBefore == null) errors += "Amount before tax must be a number."
-        if (hasFractionOfPenny(parseMoney(amtBeforeText))) errors += "Amount before tax must have no more than two decimal places."
-        if (taxTakenText.isNotBlank()  && taxTaken  == null) errors += "Tax taken off must be a number."
-        if (hasFractionOfPenny(parseMoney(taxTakenText))) errors += "Tax taken off must have no more than two decimal places."
-        if (swtText.isNotBlank()       && swt       == null) errors += "Special withholding tax must be a number."
-        if (hasFractionOfPenny(parseMoney(swtText))) errors += "Special withholding tax must have no more than two decimal places."
-        if (taxableText.isBlank())        errors += "Please enter the taxable amount."
-        else if (taxable == null)         errors += "Taxable amount must be a number."
-        else if (taxable <= 0)            errors += "Taxable amount must be greater than zero."
-        else if (hasFractionOfPenny(parseMoney(taxableText))) errors += "Taxable amount must have no more than two decimal places."
-
+        val input  = readForeignForm()
+        val errors = validateForeignDividend(input)
         if (errors.isNotEmpty()) { Dialogs.showError(errors.joinToString("\n"), title = "Validation error"); return }
 
-        val derivedTaxYear = taxYearForDate(dateText)
+        val derivedTaxYear = taxYearForDate(input.date)
         if (derivedTaxYear != currentTaxYear) {
             Dialogs.showError(
-                wrongTaxYearMessage(dateText, derivedTaxYear, currentTaxYear, editing = true),
+                wrongTaxYearMessage(input.date, derivedTaxYear, currentTaxYear, editing = true),
                 title = "Wrong tax year"
             )
             return
         }
+
+        // Read on the UI thread, before the background work starts.
+        val category = foreignCategoryPicker.value
+        val ftcr     = foreignFtcrCheck.isSelected
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -1111,14 +1066,14 @@ class DividendIncomePane(
                     existingId             = existingId,
                     userId                 = userId,
                     taxYear                = derivedTaxYear,
-                    category               = category!!.dbKey,
-                    countryCode            = countryRaw,
-                    amountBeforeTax        = amtBefore,
-                    taxTakenOff            = taxTaken,
-                    specialWithholdingTax  = swt,
+                    category               = category.dbKey,
+                    countryCode            = input.countryCode,
+                    amountBeforeTax        = parseMoney(input.amountBeforeTax)?.toDouble(),
+                    taxTakenOff            = parseMoney(input.taxTakenOff)?.toDouble(),
+                    specialWithholdingTax  = parseMoney(input.specialWithholdingTax)?.toDouble(),
                     foreignTaxCreditRelief = ftcr,
-                    taxableAmount          = taxable!!,
-                    transactionDate        = dateText,
+                    taxableAmount          = parseMoney(input.taxableAmount)!!.toDouble(),
+                    transactionDate        = input.date,
                 )
                 kotlinx.coroutines.withContext(Dispatchers.JavaFx) {
                     val idx = foreignEntries.indexOfFirst { it.id == existingId }

@@ -36,6 +36,7 @@ import org.charlesatkinson.libremtd.fileio.components.SheetSpec
 import org.charlesatkinson.libremtd.utils.formatMoney
 import org.charlesatkinson.libremtd.utils.parseMoney
 import org.jetbrains.exposed.sql.transactions.transaction
+import java.math.BigDecimal
 import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -560,12 +561,20 @@ internal fun parseSheet(
                             // An unchanged amount is never rejected for its
                             // decimal places, so older data entered through
                             // the GUI (which does not limit them) can still
-                            // be round-tripped.
+                            // be round-tripped. The range checks have no
+                            // such exemption: HMRC would reject the value.
                             val unchanged = id != null &&
                                     (existing?.get(id)?.get(col.dbName) as? Double) == value
                             when {
                                 col.required && decimal.signum() <= 0 ->
                                     err("${col.friendlyName} must be greater than zero.")
+                                col.nonNegative && decimal.signum() < 0 ->
+                                    err("${col.friendlyName} must not be negative.")
+                                col.maximum != null && value > col.maximum ->
+                                    err(
+                                        "${col.friendlyName} must not be more than " +
+                                                "${BigDecimal.valueOf(col.maximum).toPlainString()}."
+                                    )
                                 !unchanged && decimal.stripTrailingZeros().scale() > 2 ->
                                     err("${col.friendlyName} \"$raw\" has more than two decimal places.")
                             }

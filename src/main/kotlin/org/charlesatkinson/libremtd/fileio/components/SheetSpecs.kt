@@ -24,6 +24,7 @@ import org.charlesatkinson.libremtd.database.IncomeDividendRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyForeignRepository
 import org.charlesatkinson.libremtd.database.IncomePropertyUkRepository
 import org.charlesatkinson.libremtd.database.IncomeSavingsRepository
+import org.charlesatkinson.libremtd.database.MAX_FOREIGN_DIVIDEND_AMOUNT
 import org.charlesatkinson.libremtd.database.PropertyType
 import org.charlesatkinson.libremtd.ui.components.DividendCategory
 import org.charlesatkinson.libremtd.ui.components.DividendForeignCategory
@@ -90,6 +91,8 @@ enum class ColumnType {
  * [required] means a blank cell is an import error. For MONEY columns a
  * required value must also be greater than zero. A blank, non-required
  * BOOLEAN cell means No.
+ *
+ * [nonNegative] and [maximum] apply to MONEY columns only.
  */
 data class ColumnDef(
     val dbName: String,
@@ -99,6 +102,8 @@ data class ColumnDef(
     val readOnly: Boolean = false,
     val hidden: Boolean = false,
     val dropdownValues: List<String>? = null,
+    val nonNegative: Boolean = false,
+    val maximum: Double? = null,
 )
 
 data class CategoryOption(val label: String, val dbKey: String)
@@ -342,14 +347,21 @@ internal object IncomeDividendForeignSheetSpec : SheetSpec {
         ColumnDef("transaction_date", "Date", ColumnType.DATE),
         ColumnDef("category", "Type", ColumnType.CATEGORY, dropdownValues = categories.map { it.label }),
         ColumnDef("country_code", "Country", ColumnType.COUNTRY_CODE),
-        ColumnDef("amount_before_tax", "Amt before tax (£)", ColumnType.MONEY, required = false),
-        ColumnDef("tax_taken_off", "Tax taken off (£)", ColumnType.MONEY, required = false),
-        ColumnDef("special_withholding_tax", "SWT (£)", ColumnType.MONEY, required = false),
+        optionalAmount("amount_before_tax", "Amt before tax (£)"),
+        optionalAmount("tax_taken_off", "Tax taken off (£)"),
+        optionalAmount("special_withholding_tax", "SWT (£)"),
         ColumnDef(
             "foreign_tax_credit_relief", "FTCR", ColumnType.BOOLEAN,
             required = false, dropdownValues = listOf("Yes", "No"),
         ),
-        ColumnDef("taxable_amount", "Taxable (£)", ColumnType.MONEY),
+        ColumnDef("taxable_amount", "Taxable (£)", ColumnType.MONEY, maximum = MAX_FOREIGN_DIVIDEND_AMOUNT),
+    )
+
+    private fun optionalAmount(dbName: String, friendlyName: String) = ColumnDef(
+        dbName, friendlyName, ColumnType.MONEY,
+        required    = false,
+        nonNegative = true,
+        maximum     = MAX_FOREIGN_DIVIDEND_AMOUNT,
     )
 
     override fun currentRows(userId: Int, taxYear: String): List<Map<String, Any?>> =

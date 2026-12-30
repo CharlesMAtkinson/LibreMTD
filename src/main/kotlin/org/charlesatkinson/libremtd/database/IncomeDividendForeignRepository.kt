@@ -23,6 +23,9 @@ import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.LocalDateTime
 
+/** The largest amount HMRC accepts in any foreign dividend field. */
+const val MAX_FOREIGN_DIVIDEND_AMOUNT = 99_999_999_999.99
+
 data class IncomeDividendForeignEntry(
     val id: Int,
     val userId: Int,
@@ -64,39 +67,43 @@ object IncomeDividendForeignRepository {
         foreignTaxCreditRelief: Boolean,
         taxableAmount: Double,
         transactionDate: String,
-    ): IncomeDividendForeignEntry = transaction {
-        FinalDeclarationGuard.requireNotFinalDeclared(userId, taxYear)
+    ): IncomeDividendForeignEntry {
+        requireAmountsInRange(amountBeforeTax, taxTakenOff, specialWithholdingTax, taxableAmount)
 
-        val now = LocalDateTime.now().toString()
-        val id = IncomeDividendForeignEntries.insert {
-            it[IncomeDividendForeignEntries.userId]                 = userId
-            it[IncomeDividendForeignEntries.taxYear]                = taxYear
-            it[IncomeDividendForeignEntries.category]               = category
-            it[IncomeDividendForeignEntries.countryCode]            = countryCode
-            it[IncomeDividendForeignEntries.amountBeforeTax]        = amountBeforeTax
-            it[IncomeDividendForeignEntries.taxTakenOff]            = taxTakenOff
-            it[IncomeDividendForeignEntries.specialWithholdingTax]  = specialWithholdingTax
-            it[IncomeDividendForeignEntries.foreignTaxCreditRelief] = foreignTaxCreditRelief
-            it[IncomeDividendForeignEntries.taxableAmount]          = taxableAmount
-            it[IncomeDividendForeignEntries.transactionDate]        = transactionDate
-            it[IncomeDividendForeignEntries.recordedAt]             = now
-            it[IncomeDividendForeignEntries.supersededAt]           = null
-        } get IncomeDividendForeignEntries.id
+        return transaction {
+            FinalDeclarationGuard.requireNotFinalDeclared(userId, taxYear)
 
-        IncomeDividendForeignEntry(
-            id                     = id,
-            userId                 = userId,
-            taxYear                = taxYear,
-            category               = category,
-            countryCode            = countryCode,
-            amountBeforeTax        = amountBeforeTax,
-            taxTakenOff            = taxTakenOff,
-            specialWithholdingTax  = specialWithholdingTax,
-            foreignTaxCreditRelief = foreignTaxCreditRelief,
-            taxableAmount          = taxableAmount,
-            transactionDate        = transactionDate,
-            recordedAt             = now,
-        )
+            val now = LocalDateTime.now().toString()
+            val id = IncomeDividendForeignEntries.insert {
+                it[IncomeDividendForeignEntries.userId]                 = userId
+                it[IncomeDividendForeignEntries.taxYear]                = taxYear
+                it[IncomeDividendForeignEntries.category]               = category
+                it[IncomeDividendForeignEntries.countryCode]            = countryCode
+                it[IncomeDividendForeignEntries.amountBeforeTax]        = amountBeforeTax
+                it[IncomeDividendForeignEntries.taxTakenOff]            = taxTakenOff
+                it[IncomeDividendForeignEntries.specialWithholdingTax]  = specialWithholdingTax
+                it[IncomeDividendForeignEntries.foreignTaxCreditRelief] = foreignTaxCreditRelief
+                it[IncomeDividendForeignEntries.taxableAmount]          = taxableAmount
+                it[IncomeDividendForeignEntries.transactionDate]        = transactionDate
+                it[IncomeDividendForeignEntries.recordedAt]             = now
+                it[IncomeDividendForeignEntries.supersededAt]           = null
+            } get IncomeDividendForeignEntries.id
+
+            IncomeDividendForeignEntry(
+                id                     = id,
+                userId                 = userId,
+                taxYear                = taxYear,
+                category               = category,
+                countryCode            = countryCode,
+                amountBeforeTax        = amountBeforeTax,
+                taxTakenOff            = taxTakenOff,
+                specialWithholdingTax  = specialWithholdingTax,
+                foreignTaxCreditRelief = foreignTaxCreditRelief,
+                taxableAmount          = taxableAmount,
+                transactionDate        = transactionDate,
+                recordedAt             = now,
+            )
+        }
     }
 
     fun delete(id: Int) = transaction {
@@ -127,25 +134,42 @@ object IncomeDividendForeignRepository {
         foreignTaxCreditRelief: Boolean,
         taxableAmount: Double,
         transactionDate: String,
-    ): IncomeDividendForeignEntry = transaction {
-        FinalDeclarationGuard.requireNotFinalDeclared(userId, taxYear)
+    ): IncomeDividendForeignEntry {
+        // Checked before anything is superseded.
+        requireAmountsInRange(amountBeforeTax, taxTakenOff, specialWithholdingTax, taxableAmount)
 
-        val now = LocalDateTime.now().toString()
-        IncomeDividendForeignEntries.update({ IncomeDividendForeignEntries.id eq existingId }) {
-            it[supersededAt] = now
+        return transaction {
+            FinalDeclarationGuard.requireNotFinalDeclared(userId, taxYear)
+
+            val now = LocalDateTime.now().toString()
+            IncomeDividendForeignEntries.update({ IncomeDividendForeignEntries.id eq existingId }) {
+                it[supersededAt] = now
+            }
+            record(
+                userId                 = userId,
+                taxYear                = taxYear,
+                category               = category,
+                countryCode            = countryCode,
+                amountBeforeTax        = amountBeforeTax,
+                taxTakenOff            = taxTakenOff,
+                specialWithholdingTax  = specialWithholdingTax,
+                foreignTaxCreditRelief = foreignTaxCreditRelief,
+                taxableAmount          = taxableAmount,
+                transactionDate        = transactionDate,
+            )
         }
-        record(
-            userId                 = userId,
-            taxYear                = taxYear,
-            category               = category,
-            countryCode            = countryCode,
-            amountBeforeTax        = amountBeforeTax,
-            taxTakenOff            = taxTakenOff,
-            specialWithholdingTax  = specialWithholdingTax,
-            foreignTaxCreditRelief = foreignTaxCreditRelief,
-            taxableAmount          = taxableAmount,
-            transactionDate        = transactionDate,
-        )
+    }
+
+    /**
+     * A backstop behind the validation in the pane and the importer. Null
+     * means the optional amount was not given.
+     */
+    private fun requireAmountsInRange(vararg amounts: Double?) {
+        amounts.filterNotNull().forEach {
+            require(it >= 0.0 && it <= MAX_FOREIGN_DIVIDEND_AMOUNT) {
+                "Foreign dividend amount out of range: $it"
+            }
+        }
     }
 
     private fun ResultRow.toEntry() = IncomeDividendForeignEntry(
